@@ -561,7 +561,24 @@ window.realCreatePlan=async function(){
   loading(false);
 };
 
-var SURAHS=[[1, "ٱلْفَاتِحَةِ", 7], [2, "البَقَرَةِ", 286], [3, "آلِ عِمۡرَانَ", 200], [4, "النِّسَاءِ", 176], [5, "المَائـِدَةِ", 120], [6, "الأَنۡعَامِ", 165], [7, "الأَعۡرَافِ", 206], [8, "الأَنفَالِ", 75], [9, "التَّوۡبَةِ", 129], [10, "يُونُسَ", 109], [11, "هُودٍ", 123], [12, "يُوسُفَ", 111], [13, "الرَّعۡدِ", 43], [14, "إِبۡرَاهِيمَ", 52], [15, "الحِجۡرِ", 99], [16, "النَّحۡلِ", 128], [17, "الإِسۡرَاءِ", 111], [18, "الكَهۡفِ", 110], [19, "مَرۡيَمَ", 98], [20, "طه", 135], [21, "الأَنبِيَاءِ", 112], [22, "الحَجِّ", 78], [23, "المُؤۡمِنُونَ", 118], [24, "النُّورِ", 64], [25, "الفُرۡقَانِ", 77], [26, "الشُّعَرَاءِ", 227], [27, "النَّمۡلِ", 93], [28, "القَصَصِ", 88], [29, "العَنكَبُوتِ", 69], [30, "الرُّومِ", 60], [31, "لُقۡمَانَ", 34], [32, "السَّجۡدَةِ", 30], [33, "الأَحۡزَابِ", 73], [34, "سَبَإٍ", 54], [35, "فَاطِرٍ", 45], [36, "يسٓ", 83], [37, "الصَّافَّاتِ", 182], [38, "صٓ", 88], [39, "الزُّمَرِ", 75], [40, "غَافِرٍ", 85], [41, "فُصِّلَتۡ", 54], [42, "الشُّورَىٰ", 53], [43, "الزُّخۡرُفِ", 89], [44, "الدُّخَانِ", 59], [45, "الجَاثِيَةِ", 37], [46, "الأَحۡقَافِ", 35], [47, "مُحَمَّدٍ", 38], [48, "الفَتۡحِ", 29], [49, "الحُجُرَاتِ", 18], [50, "قٓ", 45], [51, "الذَّارِيَاتِ", 60], [52, "الطُّورِ", 49], [53, "النَّجۡمِ", 62], [54, "القَمَرِ", 55], [55, "الرَّحۡمَٰن", 78], [56, "الوَاقِعَةِ", 96], [57, "الحَدِيدِ", 29], [58, "المُجَادلَةِ", 22], [59, "الحَشۡرِ", 24], [60, "المُمۡتَحنَةِ", 13], [61, "الصَّفِّ", 14], [62, "الجُمُعَةِ", 11], [63, "المُنَافِقُونَ", 11], [64, "التَّغَابُنِ", 18], [65, "الطَّلَاقِ", 12], [66, "التَّحۡرِيمِ", 12], [67, "المُلۡكِ", 30], [68, "القَلَمِ", 52], [69, "الحَاقَّةِ", 52], [70, "المَعَارِجِ", 44], [71, "نُوحٍ", 28], [72, "الجِنِّ", 28], [73, "المُزَّمِّلِ", 20], [74, "المُدَّثِّرِ", 56], [75, "القِيَامَةِ", 40], [76, "الإِنسَانِ", 31], [77, "المُرۡسَلَاتِ", 50], [78, "النَّبَإِ", 40], [79, "النَّازِعَاتِ", 46], [80, "عَبَسَ", 42], [81, "التَّكۡوِيرِ", 29], [82, "الانفِطَارِ", 19], [83, "المُطَفِّفِينَ", 36], [84, "الانشِقَاقِ", 25], [85, "البُرُوجِ", 22], [86, "الطَّارِقِ", 17], [87, "الأَعۡلَىٰ", 19], [88, "الغَاشِيَةِ", 26], [89, "الفَجۡرِ", 30], [90, "البَلَدِ", 20], [91, "الشَّمۡسِ", 15], [92, "اللَّيۡلِ", 21], [93, "الضُّحَىٰ", 11], [94, "الشَّرۡحِ", 8], [95, "التِّينِ", 8], [96, "العَلَقِ", 19], [97, "القَدۡرِ", 5], [98, "البَيِّنَةِ", 8], [99, "الزَّلۡزَلَةِ", 8], [100, "العَادِيَاتِ", 11], [101, "القَارِعَةِ", 11], [102, "التَّكَاثُرِ", 8], [103, "العَصۡرِ", 3], [104, "الهُمَزَةِ", 9], [105, "الفِيلِ", 5], [106, "قُرَيۡشٍ", 4], [107, "المَاعُونِ", 7], [108, "الكَوۡثَرِ", 3], [109, "الكَافِرُونَ", 6], [110, "النَّصۡرِ", 3], [111, "المَسَدِ", 5], [112, "الإِخۡلَاصِ", 4], [113, "الفَلَقِ", 5], [114, "النَّاسِ", 6]];
+/* قائمة السور تُجلب من API المصحف فقط — لا بيانات مصحف مكتوبة يدويًا */
+var surahList=null,surahListLoading=false,surahListError="";
+async function loadSurahs(){
+  if(surahList||surahListLoading)return;
+  surahListLoading=true;surahListError="";
+  try{
+    var d=await quranFetch("https://api.alquran.cloud/v1/surah","rattel_surah_list");
+    if(!d||!Array.isArray(d.data)||!d.data.length)throw new Error("بيانات قائمة السور غير صالحة");
+    surahList=d.data;
+  }catch(e){surahListError="تعذر جلب قائمة السور من مصدر المصحف. تحقق من الاتصال ثم أعد المحاولة.";}
+  surahListLoading=false;
+  if(typeof renderReal==="function"&&window.__rattelPage==="mushaf"&&!mushafState.surah)renderReal("mushaf");
+}
+window.retrySurahs=function(){surahListError="";loadSurahs();renderReal("mushaf");};
+function surahNameOf(n){
+  var s=(surahList||[]).filter(function(x){return x.number===n;})[0];
+  return s?s.name:("السورة "+ar(n));
+}
 
 /* ===== نسخة النشر: مصحف/جلسة/صوتي/مكافآت/تقارير/إدارة/إعدادات ===== */
 var ERR_CATS={forgetting:"نسيان",hesitation:"تردد",substitution:"استبدال",mutashabihat:"متشابهات",tajweed:"تجويد",other:"أخرى"};
@@ -597,16 +614,22 @@ async function quranFetch(url,cacheKey){
 }
 function mushafPage(){
   if(!mushafState.surah){
-    var list=SURAHS.map(function(s){
-      return '<button class="student" onclick="openSurah('+s[0]+')"><span class="avatar">'+ar(s[0])+'</span>'+
-      '<span class="pinfo"><b>سورة '+esc(s[1])+'</b><small>'+ar(s[2])+' آية</small></span></button>';
+    if(!surahList&&!surahListLoading&&!surahListError)loadSurahs();
+    if(!surahList){
+      return header("المصحف","النص العثماني · تفسير السعدي")+
+        (surahListError?emptyBox(surahListError)+'<button class="btn" onclick="retrySurahs()">إعادة المحاولة</button>'
+                       :emptyBox("جارٍ جلب قائمة السور من مصدر المصحف…"));
+    }
+    var list=surahList.map(function(s){
+      return '<button class="student" onclick="openSurah('+s.number+')"><span class="avatar">'+ar(s.number)+'</span>'+
+      '<span class="pinfo"><b>'+esc(s.name)+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
     }).join("");
-    return header("المصحف","١١٤ سورة · النص العثماني · تفسير السعدي")+
+    return header("المصحف",ar(surahList.length)+" سورة · النص العثماني · تفسير السعدي")+
       '<div class="search"><input id="surahSearch" placeholder="ابحث باسم السورة أو رقمها" oninput="filterSurahs(this.value)"></div>'+
       '<div id="surahList" style="display:flex;flex-direction:column;gap:9px">'+list+'</div>';
   }
-  var d=mushafState.data,s=SURAHS[mushafState.surah-1];
-  if(!d)return header("سورة "+s[1],"جارٍ جلب النص…")+emptyBox("جارٍ التحميل من مصدر النص العثماني…");
+  var d=mushafState.data,sName=(d&&d.name)||surahNameOf(mushafState.surah);
+  if(!d)return header(sName,"جارٍ جلب النص…")+emptyBox("جارٍ التحميل من مصدر النص العثماني…");
   var total=d.ayahs.length,shown=total-mushafState.hidden;
   var ayahs=d.ayahs.map(function(a,i){
     var hid=i>=shown;
@@ -615,7 +638,7 @@ function mushafPage(){
   }).join("");
   var recOpts=RECITERS.map(function(r){return '<option value="'+r.id+'"'+(r.id===mushafState.reciter?" selected":"")+'>'+r.name+'</option>';}).join("");
   var repOpts=[1,3,5,10].map(function(n){return '<option value="'+n+'"'+(n===mushafState.repeat?" selected":"")+'>تكرار '+ar(n)+'</option>';}).join("");
-  return header("سورة "+s[1],ar(total)+" آية · الظاهرة "+ar(shown)+" من "+ar(total))+
+  return header(sName,ar(total)+" آية · الظاهرة "+ar(shown)+" من "+ar(total))+
     '<button class="btn ghost" style="margin-top:0" onclick="closeSurah()">كل السور</button>'+
     '<div class="chips"><button onclick="setHidden('+total+')">إخفاء الكل</button>'+
     '<button onclick="revealAyah()">إظهار آية</button><button onclick="setHidden(0)">إظهار الكل</button></div>'+
@@ -623,7 +646,7 @@ function mushafPage(){
     '<label>التكرار<select onchange="setRepeat(this.value)">'+repOpts+'</select></label>'+
     '<div class="row2"><button class="btn petrol" style="margin-top:0" onclick="playSurah()">استماع السورة</button>'+
     '<button class="btn ghost" style="margin-top:0" onclick="stopAudio()">إيقاف</button></div></div>'+
-    '<div class="mushaf-page"><div class="surah-name">سورة '+esc(s[1])+'</div>'+
+    '<div class="mushaf-page"><div class="surah-name">'+esc(sName)+'</div>'+
     '<div class="quran">'+ayahs+'</div>'+
     '<div class="page-num">اضغط أي آية لتفسير السعدي واستماعها</div></div>'+
     (mushafState.tafsir?'<div class="card"><b style="color:var(--petrol)">تفسير السعدي</b><p style="line-height:2;margin:10px 0 0">'+esc(mushafState.tafsir)+'</p></div>':"");
@@ -631,9 +654,9 @@ function mushafPage(){
 window.filterSurahs=function(q){
   q=String(q||"").trim();
   var el=document.getElementById("surahList");if(!el)return;
-  el.innerHTML=SURAHS.filter(function(s){return !q||s[1].indexOf(q)>=0||String(s[0])===q;}).map(function(s){
-    return '<button class="student" onclick="openSurah('+s[0]+')"><span class="avatar">'+ar(s[0])+'</span>'+
-    '<span class="pinfo"><b>سورة '+esc(s[1])+'</b><small>'+ar(s[2])+' آية</small></span></button>';
+  el.innerHTML=(surahList||[]).filter(function(s){return !q||s.name.indexOf(q)>=0||String(s.number)===q;}).map(function(s){
+    return '<button class="student" onclick="openSurah('+s.number+')"><span class="avatar">'+ar(s.number)+'</span>'+
+    '<span class="pinfo"><b>'+esc(s.name)+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
   }).join("")||emptyBox("لا سورة بهذا الاسم.");
 };
 window.openSurah=async function(n){
@@ -966,6 +989,7 @@ window.shareCard=function(wardId){
 var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["report","تقاريري"],["settings","الإعدادات"]];
 var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"],["mushaf","المصحف"],["rewards","المكافآت"],["settings","الإعدادات"]];
 function renderReal(page){
+  window.__rattelPage=page;
   var isStudent=profile.role==="student";
   var nav=isStudent?NAV_STUDENT:NAV_TEACHER;
   var html;
