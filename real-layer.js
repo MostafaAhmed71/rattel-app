@@ -133,18 +133,45 @@ function showUpdateBanner(rel){
     '<button onclick="dismissUpdate()" style="flex:1;background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.55);border-radius:13px;padding:13px;font-weight:800;font-size:16px;font-family:inherit">لاحقًا</button></div>';
   document.body.appendChild(el);
 }
-async function checkForUpdate(){
-  if(!SB_URL||!SB_KEY) return;
+var updateCheckBusy=false,lastUpdateCheck=0;
+async function checkForUpdate(manual){
+  if(!SB_URL||!SB_KEY){ if(manual)toast("تعذر فحص التحديث الآن"); return; }
+  if(updateCheckBusy) return;
+  updateCheckBusy=true; lastUpdateCheck=Date.now();
   try{
     var rows=await select("app_releases","select=*&order=version_code.desc&limit=1");
     var rel=rows&&rows[0];
-    if(!rel||!(rel.version_code>currentVersionCode())) return;
-    var dismissed=""; try{ dismissed=sessionStorage.getItem("rattel_update_dismissed")||""; }catch(e){}
-    if(dismissed===String(rel.version_code)) return;
+    if(!rel||!(rel.version_code>currentVersionCode())){
+      pendingUpdate=null;
+      if(manual)toast("أنت على أحدث نسخة");
+      return;
+    }
     pendingUpdate=rel;
-    showUpdateBanner(rel);
-  }catch(e){ /* فحص التحديث صامت عند غياب الشبكة أو الجدول */ }
+    var dismissed=""; try{ dismissed=sessionStorage.getItem("rattel_update_dismissed")||""; }catch(e){}
+    if(manual){
+      /* الفحص اليدوي طلب صريح: أعد إظهار الشريط حتى لو أُخفي في الجلسة */
+      try{ sessionStorage.removeItem("rattel_update_dismissed"); }catch(e){}
+      showUpdateBanner(rel);
+      toast("يوجد تحديث جديد ("+(rel.version_name||rel.version_code)+")");
+    }else if(dismissed!==String(rel.version_code)){
+      showUpdateBanner(rel); /* لا تكرار إن كان الشريط ظاهرًا أصلًا */
+    }
+  }catch(e){
+    if(manual)toast("تعذر فحص التحديث، تحقق من الاتصال وحاول مرة أخرى");
+    /* الفحص التلقائي صامت عند غياب الشبكة أو الجدول */
+  }finally{ updateCheckBusy=false; }
 }
+window.checkUpdateNow=function(){ checkForUpdate(true); };
+function autoCheckUpdate(){
+  if(document.visibilityState&&document.visibilityState!=="visible")return;
+  if(Date.now()-lastUpdateCheck<60000)return; /* لا إزعاج عند تتابع focus/visibility */
+  checkForUpdate(false);
+}
+setInterval(autoCheckUpdate,5*60*1000); /* فحص دوري كل ٥ دقائق والتطبيق مفتوح */
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible")autoCheckUpdate();
+});
+window.addEventListener("focus",autoCheckUpdate);
 
 
 /* ===== auth UI ===== */
@@ -996,9 +1023,36 @@ window.sessionDecide=async function(approve){
 
 /* ===== التسميع الصوتي المرسَل ===== */
 var recorder=null,recChunks=[],recWardId=null;
+function micErrorMessage(e){
+  var n=(e&&e.name)||"";
+  if(n==="NotAllowedError"||n==="SecurityError")
+    return "إذن الميكروفون مرفوض، اسمح لرُتِّل بالميكروفون من إعدادات أندرويد ثم حاول مرة أخرى";
+  if(n==="NotReadableError"||n==="AbortError")
+    return "الميكروفون مشغول أو تعذر تشغيله، أغلق أي تطبيق يستخدمه وحاول مرة أخرى";
+  if(n==="NotFoundError"||n==="OverconstrainedError")
+    return "لا يوجد ميكروفون متاح على هذا الجهاز";
+  return "تعذر فتح الميكروفون"+(n?" ("+n+")":"")+"، حاول مرة أخرى";
+}
+async function ensureMicPermission(){
+  /* داخل التطبيق: اطلب صلاحية أندرويد وقت التسجيل وانتظر قرار المستخدم */
+  try{
+    if(!window.Android||!Android.hasMicPermission)return true;
+    if(Android.hasMicPermission())return true;
+    if(Android.requestMicPermission)Android.requestMicPermission();
+    for(var i=0;i<50;i++){
+      await new Promise(function(r){setTimeout(r,300);});
+      if(Android.hasMicPermission())return true;
+    }
+    return false;
+  }catch(e){ return true; }
+}
 window.toggleRecord=async function(wardId,btn){
   if(recorder&&recorder.state==="recording"){recorder.stop();return;}
   if(!navigator.mediaDevices||!window.MediaRecorder){toast("التسجيل غير مدعوم على هذا الجهاز");return;}
+  if(!(await ensureMicPermission())){
+    toast("إذن الميكروفون مرفوض، اسمح لرُتِّل بالميكروفون من إعدادات أندرويد ثم حاول مرة أخرى");
+    return;
+  }
   try{
     var stream=await navigator.mediaDevices.getUserMedia({audio:true});
     recChunks=[];recWardId=wardId;
@@ -1012,7 +1066,7 @@ window.toggleRecord=async function(wardId,btn){
     recorder.start();
     toast("جارٍ التسجيل… اضغط الزر مرة أخرى للإيقاف والإرسال");
     if(btn)btn.textContent="إيقاف وإرسال التسجيل";
-  }catch(e){toast("تعذر فتح الميكروفون، اسمح للتطبيق باستخدامه");}
+  }catch(e){toast(micErrorMessage(e));}
 };
 async function uploadRecitation(wardId,blob){
   loading(true);
@@ -1481,6 +1535,7 @@ function settingsPage(){
     '<label>حجم الخط: <span id="fontVal">'+ar(scale)+'٪</span>'+
     '<input type="range" min="100" max="200" step="10" value="'+scale+'" oninput="setFont(this.value)" style="width:100%"></label>'+
     '</div>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="checkUpdateNow()">التحقق من وجود تحديث</button>'+
     '<button class="btn ghost" style="margin-top:0" onclick="realGo(\'about\')">عن التطبيق وسياسة الخصوصية</button>'+
     '<button class="btn petrol" onclick="doLogout()">تسجيل الخروج</button>';
 }

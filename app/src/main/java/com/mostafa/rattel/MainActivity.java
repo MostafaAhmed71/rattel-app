@@ -24,6 +24,8 @@ import android.widget.Toast;
 
 public class MainActivity extends Activity {
     private WebView webView;
+    private PermissionRequest pendingWebPermission;
+    private static final int MIC_PERMISSION_REQUEST = 1;
     private long updateDownloadId = -1;
     private BroadcastReceiver downloadReceiver;
 
@@ -36,13 +38,17 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
-        }
+        settings.setAllowContentAccess(true);
+        /* لا نطلب الميكروفون عند الفتح؛ يُطلب وقت التسجيل عبر الجسر أو طلب WebView */
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onPermissionRequest(final PermissionRequest request) {
-                runOnUiThread(() -> request.grant(request.getResources()));
+                runOnUiThread(() -> handleWebPermissionRequest(request));
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingWebPermission == request) pendingWebPermission = null;
             }
         });
         webView.setWebViewClient(new WebViewClient());
@@ -50,6 +56,42 @@ public class MainActivity extends Activity {
         webView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         setContentView(webView);
         webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    private boolean hasMicPermission() {
+        return checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void handleWebPermissionRequest(PermissionRequest request) {
+        boolean wantsAudio = false;
+        for (String resource : request.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) wantsAudio = true;
+        }
+        if (wantsAudio && !hasMicPermission()) {
+            /* Chromium يرفض الالتقاط إن مُنح مورد WebView قبل صلاحية أندرويد؛
+               احتفظ بالطلب واطلب الصلاحية ثم امنحه عند الموافقة */
+            if (pendingWebPermission != null) pendingWebPermission.deny();
+            pendingWebPermission = request;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                    MIC_PERMISSION_REQUEST);
+            return;
+        }
+        request.grant(request.getResources());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != MIC_PERMISSION_REQUEST || pendingWebPermission == null) return;
+        PermissionRequest request = pendingWebPermission;
+        pendingWebPermission = null;
+        if (hasMicPermission()) {
+            request.grant(request.getResources());
+        } else {
+            request.deny();
+        }
     }
 
     private void toast(String text) {
@@ -121,6 +163,21 @@ public class MainActivity extends Activity {
     }
 
     public class AndroidBridge {
+        @JavascriptInterface
+        public boolean hasMicPermission() {
+            return MainActivity.this.hasMicPermission();
+        }
+
+        @JavascriptInterface
+        public void requestMicPermission() {
+            runOnUiThread(() -> {
+                if (!MainActivity.this.hasMicPermission()) {
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},
+                            MIC_PERMISSION_REQUEST);
+                }
+            });
+        }
+
         @JavascriptInterface
         public void updateApp(final String url) {
             runOnUiThread(() -> startUpdateDownload(url));
