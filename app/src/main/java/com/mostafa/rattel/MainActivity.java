@@ -28,6 +28,11 @@ import android.widget.Toast;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import android.util.Base64;
+
 public class MainActivity extends Activity {
     private WebView webView;
     private PermissionRequest pendingWebPermission;
@@ -38,6 +43,7 @@ public class MainActivity extends Activity {
     private long updateDownloadId = -1;
     private String pendingNotificationDestination = "";
     private BroadcastReceiver downloadReceiver;
+    private String cachedFontBase64;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -325,6 +331,42 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void updateApp(final String url) {
             runOnUiThread(() -> startUpdateDownload(url));
+        }
+
+        /* قراءة صفحة مصحف من assets مباشرة: XHR من file:///android_asset
+           يُمنع على بعض أجهزة WebView فيعلق فتح الصفحات للأبد */
+        @JavascriptInterface
+        public String readMushafPage(int page) {
+            if (page < 1 || page > 604) return "";
+            String name = String.format(java.util.Locale.US,
+                    "mushaf/pages/%03d.json", page);
+            try (InputStream in = getAssets().open(name)) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                return new String(out.toByteArray(), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        /* خط حفص base64 مرة واحدة: @font-face بمسار file:// نسبي قد يُمنع
+           بنفس سبب XHR، فيحقنه JS كـdata URI */
+        @JavascriptInterface
+        public String readFontBase64() {
+            if (cachedFontBase64 != null) return cachedFontBase64;
+            try (InputStream in = getAssets().open("fonts/UthmanicHafs_V22.ttf")) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int r;
+                while ((r = in.read(buf)) > 0) out.write(buf, 0, r);
+                cachedFontBase64 = Base64.encodeToString(
+                        out.toByteArray(), Base64.NO_WRAP);
+                return cachedFontBase64;
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         @JavascriptInterface

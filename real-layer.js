@@ -59,10 +59,14 @@ async function sbFetch(path, opts){
   headers["Authorization"]="Bearer "+((session&&session.access_token)||SB_KEY);
   if(opts.prefer) headers["Prefer"]=opts.prefer;
   var res;
+  var ctl=(typeof AbortController!=="undefined")?new AbortController():null;
+  var timer=ctl?setTimeout(function(){ctl.abort();},15000):null;
   try{
     res=await fetch(SB_URL+path,{ method:opts.method||"GET", headers:headers,
+      signal:ctl?ctl.signal:undefined,
       body:opts.body!==undefined?JSON.stringify(opts.body):undefined });
   }catch(e){ throw new Error("Failed to fetch"); }
+  finally{ if(timer)clearTimeout(timer); }
   var text=await res.text(), data=null;
   try{ data=text?JSON.parse(text):null; }catch(e){ data=text; }
   if(!res.ok){
@@ -105,7 +109,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 11;
+var APP_VERSION_CODE = 12;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -264,6 +268,7 @@ window.enterReal=async function(){
     document.getElementById("splash").style.display="none";
     document.getElementById("realUI").style.display="flex";
     await loadRealData();
+    lastSyncAt=Date.now(); lastSyncError="";
     seedLiveNotifications();
     try{ if(window.Android&&Android.requestNotificationPermission)Android.requestNotificationPermission(); }catch(e){}
     renderReal(profile.role==="student"?"home":"dash");
@@ -422,7 +427,21 @@ function consumeAndroidNotificationDestination(){
 }
 
 /* ===== التحديث الحي: طلبات التسميع والتغييرات تظهر دون تحديث يدوي ===== */
-var knownNotifIds=null, liveBusy=false, lastLiveCheck=0, liveFormDirty=false, liveNotifQueue=[], liveNotifShowing=false;
+var knownNotifIds=null, liveBusy=false, liveBusySince=0, lastLiveCheck=0, liveFormDirty=false, liveNotifQueue=[], liveNotifShowing=false;
+var lastSyncAt=0, lastSyncError="";
+function syncStatusText(){
+  if(lastSyncAt){
+    var t=new Date(lastSyncAt);
+    var hh=String(t.getHours()).padStart(2,"0"),mm=String(t.getMinutes()).padStart(2,"0"),ss=String(t.getSeconds()).padStart(2,"0");
+    return "آخر مزامنة ناجحة: "+ar(hh+":"+mm+":"+ss)+(lastSyncError?" · آخر محاولة فشلت: "+lastSyncError:"");
+  }
+  return lastSyncError?("لم تنجح مزامنة بعد · "+lastSyncError):"لم تتم مزامنة بعد في هذه الجلسة";
+}
+function updateSyncIndicator(){
+  var el=document.getElementById("syncStatus");
+  if(el)el.textContent=syncStatusText();
+}
+window.syncNow=function(){ lastLiveCheck=0; liveRefresh(0); toast("جارٍ المزامنة…"); };
 function seedLiveNotifications(){
   knownNotifIds={};
   (cache.notifications||[]).forEach(function(n){ knownNotifIds[n.id]=1; });
@@ -432,12 +451,12 @@ function liveSignature(){
     return fields.map(function(f){ return x[f]==null?"":String(x[f]); }).join("|");
   }).join(";"); }
   return [
-    m(cache.notifications,["id","read_at","title"]),
-    m(cache.wards,["id","status","audio_path","requested_at","due_on","page_from","page_to"]),
-    m(cache.plans,["id","status","page_from","page_to","amount","direction","start_on"]),
+    m(cache.notifications,["id","read_at","title","body","type","ward_id","plan_id","created_at"]),
+    m(cache.wards,["id","status","audio_path","audio_sent_at","requested_at","due_on","page_from","page_to","request_note","student_id","plan_id"]),
+    m(cache.plans,["id","status","page_from","page_to","surah_from","surah_to","amount","direction","start_on","days","student_id"]),
     m(cache.students,["id","name","role","teacher_id","is_active"]),
-    m(cache.errors,["id","status","category"]),
-    m(cache.rewards,["id","status","title"])
+    m(cache.errors,["id","status","category","note","word_text","verse_key","word_position_from","word_position_to"]),
+    m(cache.rewards,["id","status","title","student_id","week_start"])
   ].join("#");
 }
 function updateBellBadge(){
@@ -505,7 +524,7 @@ function announceNewNotifications(list){
 function livePageBusy(){
   var page=window.__rattelPage||"";
   /* لا إعادة رسم أثناء نموذج أو جلسة تسميع أو مصحف يقرأ/يستمع أو أذكار أو إعدادات */
-  if(["newplan","planedit","session","mushaf","adhkar","settings","about"].indexOf(page)>=0)return true;
+  if(["newplan","planedit","session","mushaf","adhkar"].indexOf(page)>=0)return true;
   if(page==="rewards"&&profile&&profile.role!=="student")return true; /* نموذج إنشاء مكافأة */
   try{ if(typeof recorder!=="undefined"&&recorder&&
         (recorder.state==="recording"||recorder.state==="paused"))return true; }catch(e){}
@@ -552,13 +571,16 @@ async function refreshDetailSilently(page){
   }catch(e){ /* صامت: البيانات الأساسية حدّثت على أي حال */ }
 }
 async function liveRefresh(minGap){
-  if(!realMode||!profile||!session||liveBusy)return;
+  if(!realMode||!profile||!session)return;
+  if(liveBusy&&Date.now()-liveBusySince>25000)liveBusy=false; /* فك تجمّد طلب عالق */
+  if(liveBusy)return;
   if(Date.now()-lastLiveCheck<(minGap==null?8000:minGap))return;
-  liveBusy=true; lastLiveCheck=Date.now();
+  liveBusy=true; liveBusySince=Date.now(); lastLiveCheck=Date.now();
   var pageAtStart=window.__rattelPage||"";
   try{
     var before=liveSignature();
     await loadRealData();
+    lastSyncAt=Date.now(); lastSyncError=""; updateSyncIndicator();
     if(!realMode||!profile)return;
     if(knownNotifIds===null)seedLiveNotifications();
     var fresh=(cache.notifications||[]).filter(function(n){ return !knownNotifIds[n.id]&&!n.read_at; });
@@ -572,10 +594,10 @@ async function liveRefresh(minGap){
         renderReal(pageAtStart,true); /* مع الحفاظ على موضع التمرير */
     }
     /* إن كانت الشاشة مشغولة: البيانات والعدّادات حدّثت، وإعادة الرسم عند التنقل */
-  }catch(e){ /* صامت عند غياب الشبكة؛ المحاولة التالية بعد ٣٠ ثانية */ }
+  }catch(e){ lastSyncError=netErr(e); updateSyncIndicator(); /* صامت للمستخدم؛ المحاولة التالية بعد ١٥ ثانية */ }
   finally{ liveBusy=false; }
 }
-setInterval(function(){ liveRefresh(0); },30000); /* فحص حي كل ٣٠ ثانية والتطبيق مفتوح ومسجل */
+setInterval(function(){ liveRefresh(0); },15000); /* فحص حي كل ١٥ ثانية والتطبيق مفتوح ومسجل */
 document.addEventListener("visibilitychange",function(){
   if(document.visibilityState==="visible")liveRefresh(8000);
 });
@@ -1161,23 +1183,55 @@ async function quranFetch(url,cacheKey){
 var pageDataCache={};
 var readerState={page:+(localStorage.getItem("rattel_mushaf_page")||1),
   fontSize:+(localStorage.getItem("rattel_mushaf_fs")||24),data:null,loading:false,error:"",errDetail:null};
+function parsePageData(raw,n){
+  var d=(typeof raw==="string")?JSON.parse(raw):raw;
+  if(!d||!Array.isArray(d.lines)||!d.lines.length)throw new Error("bad");
+  return d;
+}
 function loadPageData(n){
   n=Math.max(1,Math.min(604,parseInt(n,10)||1));
   if(pageDataCache[n])return Promise.resolve(pageDataCache[n]);
+  /* الجسر أولًا: WebView على بعض الأجهزة يمنع XHR من file:///android_asset
+     رغم setAllowFileAccessFromFileURLs، فيعلق الجلب للأبد. */
+  try{
+    if(window.Android&&Android.readMushafPage){
+      var raw=Android.readMushafPage(n);
+      if(raw){ var d=parsePageData(raw,n); pageDataCache[n]=d; return Promise.resolve(d); }
+    }
+  }catch(e){ /* اسقط لـXHR أدناه */ }
   return new Promise(function(resolve,reject){
+    var done=false;
+    function fail(msg){ if(!done){done=true;reject(new Error(msg));} }
     var xhr=new XMLHttpRequest();
     xhr.open("GET","mushaf/pages/"+pad3(n)+".json",true);
+    xhr.timeout=8000;
     xhr.onreadystatechange=function(){
-      if(xhr.readyState!==4)return;
+      if(xhr.readyState!==4||done)return;
       try{
-        var d=JSON.parse(xhr.responseText);
-        if(!d||!Array.isArray(d.lines))throw new Error("bad");
-        pageDataCache[n]=d;resolve(d);
-      }catch(e){reject(new Error("تعذر قراءة بيانات صفحة "+n+" من داخل التطبيق"));}
+        var d=parsePageData(xhr.responseText,n);
+        pageDataCache[n]=d;done=true;resolve(d);
+      }catch(e){fail("تعذر قراءة بيانات صفحة "+n+" من داخل التطبيق");}
     };
-    xhr.onerror=function(){reject(new Error("تعذر قراءة بيانات صفحة "+n+" من داخل التطبيق"));};
-    xhr.send();
+    xhr.ontimeout=function(){fail("انتهت مهلة فتح صفحة "+n+" من داخل التطبيق");};
+    xhr.onerror=function(){fail("تعذر قراءة بيانات صفحة "+n+" من داخل التطبيق");};
+    try{xhr.send();}catch(e){fail("تعذر قراءة بيانات صفحة "+n+" من داخل التطبيق");}
   });
+}
+/* خط حفص عبر الجسر كـdata URI: @font-face بمسار file:// نسبي قد يُمنع
+   بنفس سبب XHR على بعض الأجهزة، فلا نعتمد عليه وحده. */
+var mushafFontInjected=false;
+function ensureMushafFont(){
+  if(mushafFontInjected)return; mushafFontInjected=true;
+  try{
+    if(window.Android&&Android.readFontBase64){
+      var b64=Android.readFontBase64();
+      if(b64){
+        var st=document.createElement("style");
+        st.textContent='@font-face{font-family:"KFGQPC HAFS Uthmanic Script";src:url(data:font/ttf;base64,'+b64+') format("truetype");font-display:swap}';
+        document.head.appendChild(st);
+      }
+    }
+  }catch(e){ /* يبقى @font-face النسبي في CSS احتياطًا */ }
 }
 function errStatusClass(st){return st==="open"?"err-open":st==="corrected"?"err-reviewed":"err-fixed";}
 function errorForWord(errors,vk,pos){
@@ -2420,6 +2474,8 @@ function settingsPage(){
     '<label>حجم الخط: <span id="fontVal">'+ar(scale)+'٪</span>'+
     '<input type="range" min="100" max="200" step="10" value="'+scale+'" oninput="setFont(this.value)" style="width:100%"></label>'+
     '</div>'+
+    '<div class="card" style="margin-top:0"><b>المزامنة الحية</b><p id="syncStatus" style="line-height:1.9;margin:6px 0 0;color:var(--muted)">'+esc(syncStatusText())+'</p>'+
+    '<button class="btn ghost" onclick="syncNow()">مزامنة الآن</button></div>'+
     '<button class="btn ghost" style="margin-top:0" onclick="checkUpdateNow()">التحقق من وجود تحديث</button>'+
     '<button class="btn ghost" style="margin-top:0" onclick="realGo(\'about\')">عن التطبيق وسياسة الخصوصية</button>'+
     '<button class="btn petrol" onclick="doLogout()">تسجيل الخروج</button>';
@@ -2560,11 +2616,12 @@ function renderReal(page,keepScroll){
   animateFx();
   window.scrollTo(0,savedScroll);
 }
-window.realGo=function(page){ if(realMode){ buzz(12); renderReal(page); } };
+window.realGo=function(page){ if(realMode){ buzz(12); renderReal(page); liveRefresh(3000); } };
 
 /* ===== boot ===== */
 document.addEventListener("DOMContentLoaded",async function(){
   applySettings();
+  ensureMushafFont();
   showAuth("login");
   checkForUpdate();
   if(SB_URL && SB_KEY && await ensureSession()){
