@@ -1250,3 +1250,57 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.end_live_session(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.end_live_session(UUID) TO authenticated;
+
+-- ===========================================================================
+-- مصحف الطالب الفارغ في الجلسة المباشرة: الآيات التي أظهرها المعلم
+-- آمن لإعادة التشغيل. الطالب يرى الصفحة فارغة، والمعلم يُظهر آية آية؛
+-- الحالة تُبث عبر قناة الجلسة وتُحفظ هنا حتى تصل لو أُعيد فتح الشاشة.
+-- ===========================================================================
+ALTER TABLE public.live_sessions
+    ADD COLUMN IF NOT EXISTS revealed_ayahs JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ADD COLUMN IF NOT EXISTS revealed_updated_at TIMESTAMPTZ;
+
+-- المعلم (أو المدير) فقط يحدّث الآيات المُظهَرة لجلسة طالبِه المفتوحة.
+CREATE OR REPLACE FUNCTION public.set_live_revealed_ayahs(
+    p_session_id UUID, p_revealed_ayahs JSONB)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_session public.live_sessions%ROWTYPE;
+    v_revealed JSONB;
+BEGIN
+    IF p_revealed_ayahs IS NULL OR jsonb_typeof(p_revealed_ayahs) <> 'array'
+       OR jsonb_array_length(p_revealed_ayahs) > 1000 THEN
+        RAISE EXCEPTION 'قائمة الآيات المُظهَرة غير صالحة';
+    END IF;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements_text(p_revealed_ayahs) AS vk
+                WHERE vk !~ '^[0-9]{1,3}:[0-9]{1,3}$') THEN
+        RAISE EXCEPTION 'صيغة مفتاح آية غير صالحة';
+    END IF;
+    -- إزالة التكرار مع حفظ ترتيب الإظهار.
+    SELECT COALESCE(jsonb_agg(vk ORDER BY ord), '[]'::jsonb) INTO v_revealed
+      FROM (SELECT vk, MIN(ord) AS ord
+              FROM jsonb_array_elements_text(p_revealed_ayahs)
+                   WITH ORDINALITY AS t(vk, ord)
+             GROUP BY vk) dedup;
+
+    SELECT * INTO v_session FROM public.live_sessions
+     WHERE id = p_session_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الجلسة المباشرة غير موجودة'; END IF;
+    IF v_session.status NOT IN ('waiting','active') THEN
+        RAISE EXCEPTION 'الجلسة المباشرة منتهية';
+    END IF;
+    IF NOT (public.is_admin() OR public.is_teacher_of(v_session.student_id)) THEN
+        RAISE EXCEPTION 'إظهار الآيات لمعلم الطالب أو المدير فقط';
+    END IF;
+
+    UPDATE public.live_sessions
+       SET revealed_ayahs = v_revealed, revealed_updated_at = now()
+     WHERE id = p_session_id
+    RETURNING * INTO v_session;
+    RETURN jsonb_build_object(
+        'revealed_ayahs', v_session.revealed_ayahs,
+        'revealed_updated_at', v_session.revealed_updated_at);
+END $$;
+REVOKE ALL ON FUNCTION public.set_live_revealed_ayahs(UUID, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_live_revealed_ayahs(UUID, JSONB) TO authenticated;

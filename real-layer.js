@@ -109,7 +109,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 14;
+var APP_VERSION_CODE = 15;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -464,7 +464,7 @@ function liveSignature(){
     m(cache.students,["id","name","role","teacher_id","is_active"]),
     m(cache.errors,["id","status","category","note","word_text","verse_key","word_position_from","word_position_to"]),
     m(cache.rewards,["id","status","title","student_id","week_start"]),
-    m(cache.liveSessions,["id","ward_id","status","created_at"])
+    m(cache.liveSessions,["id","ward_id","status","created_at","revealed_ayahs","revealed_updated_at"])
   ].join("#");
 }
 function updateBellBadge(){
@@ -594,6 +594,7 @@ async function liveRefresh(minGap){
     var fresh=(cache.notifications||[]).filter(function(n){ return !knownNotifIds[n.id]&&!n.read_at; });
     seedLiveNotifications();
     var changed=liveSignature()!==before;
+    syncLiveSharedFromCache(); /* احتياط: إظهار الآيات/الأخطاء لو فات البث */
     if(fresh.length)announceNewNotifications(fresh);
     updateBellBadge();
     if(changed&&window.__rattelPage===pageAtStart&&!livePageBusy()){
@@ -1263,9 +1264,34 @@ function errorForWord(errors,vk,pos){
   return hit;
 }
 function isDefectWord(w){return w.type==="word"&&/^#\d+$/.test(String(w.text||""));}
+function revealedAyahSet(list){
+  var set={};
+  (list||[]).forEach(function(vk){ if(typeof vk==="string")set[vk]=1; });
+  return set;
+}
+function errorWordRange(e){
+  if(!e)return null;
+  if(e.verse_key){
+    var from=e.word_position_from!=null?e.word_position_from:e.word_position_to;
+    var to=e.word_position_to!=null?e.word_position_to:e.word_position_from;
+    if(from==null)return null;
+    return {from:Math.min(from,to),to:Math.max(from,to)};
+  }
+  if(e.word_index!=null)return {from:e.word_index+1,to:e.word_index+1};
+  return null;
+}
+function blankWordHtml(w,err){
+  /* موضع الكلمة محفوظ بخط خفيف دون أي حرف من النص في DOM الطالب */
+  var letters=String(w.text||"").replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,"").length;
+  var width=Math.max(.55,Math.min(3.4,.34*letters+.28)).toFixed(2);
+  return '<span class="mword mblank" style="--bw:'+width+'em" aria-hidden="true" '+
+    'data-page="" data-vk="'+esc(w.verse_key||"")+'" data-pos="'+w.position+
+    '" data-err="'+(err?err.id:"")+'">&nbsp;</span>';
+}
 function renderMushafData(data,opts){
   opts=opts||{};
   var errors=opts.errors||[],sel=opts.sel||null,fs=opts.fontSize||readerState.fontSize;
+  var revealed=revealedAyahSet(opts.revealedAyahs);
   var surahName={};
   (data.surahs||[]).forEach(function(s){surahName[s.id]=s.name_arabic||"";});
   var lines=data.lines.map(function(line){
@@ -1273,25 +1299,56 @@ function renderMushafData(data,opts){
       if(w.type==="surah_header"){
         return '<span class="mheader">'+esc("سورة "+(surahName[w.sura]||""))+'</span>';
       }
-      if(w.type==="bismillah")return '<span class="mbismillah">'+esc(w.text)+'</span>';
+      if(w.type==="bismillah"){
+        return opts.blank
+          ? '<span class="mbismillah mblank-line" aria-hidden="true">&nbsp;</span>'
+          : '<span class="mbismillah">'+esc(w.text)+'</span>';
+      }
       if(w.type==="end"){
         var ayah=String(w.verse_key||"").split(":")[1]||"";
-        return '<span class="mend" aria-hidden="true">﴿'+ar(ayah)+'﴾</span>';
+        var isRevealed=!!revealed[w.verse_key];
+        if(opts.blank&&!isRevealed)
+          return '<span class="mend mblank-end" aria-hidden="true" data-vk="'+
+            esc(w.verse_key||"")+'">&nbsp;</span>';
+        var endCls="mend"+(opts.onAyahEnd?" mend-btn":"")+(isRevealed?" mrevealed-end":"");
+        var endTitle=opts.onAyahEnd
+          ? (isRevealed?"أُظهرت للطالب — اضغط لإخفائها":"اضغط لإظهار هذه الآية للطالب") : "";
+        var endTap=opts.onAyahEnd?(' onclick="'+opts.onAyahEnd+'(this)"'):"";
+        return '<span class="'+endCls+'" data-vk="'+esc(w.verse_key||"")+'"'+
+          (endTitle?' title="'+esc(endTitle)+'" role="button" aria-label="'+esc(endTitle)+'"':"")+
+          endTap+'>﴿'+ar(ayah)+'﴾</span>';
       }
-      if(w.type==="quarter")return '<span class="mquarter" aria-hidden="true">۞</span>';
+      if(w.type==="quarter")
+        return opts.blank
+          ? '<span class="mquarter mblank-end" aria-hidden="true">&nbsp;</span>'
+          : '<span class="mquarter" aria-hidden="true">۞</span>';
       if(w.type!=="word")return "";
+      var err=errorForWord(errors,w.verse_key,w.position);
+      var isRevealedWord=!!revealed[w.verse_key];
+      if(opts.blank&&!isRevealedWord&&!err)return blankWordHtml(w,null);
       if(isDefectWord(w)){
         /* عيب بيانات معروف في المصدر (علامة سجدة بصيغة #1969): يُعرض كما هو
            دون معالجة يدوية، وغير قابل للتحديد كخطأ. */
         return '<span class="mword mdefect" title="علامة في بيانات المصدر">'+esc(w.text)+'</span>';
       }
-      var err=errorForWord(errors,w.verse_key,w.position);
       var selected=sel&&sel.verse_key===w.verse_key&&sel.page===data.page&&
         w.position>=Math.min(sel.from,sel.to)&&w.position<=Math.max(sel.from,sel.to);
-      var cls="mword"+(err?" "+errStatusClass(err.status):"")+(selected?" msel":"");
+      var fresh=!!(err&&opts.freshErrorIds&&opts.freshErrorIds[err.id]);
+      var cls="mword"+(err?" "+errStatusClass(err.status):"")+(selected?" msel":"")+
+        (opts.markRevealed&&isRevealedWord?" mrevealed":"")+(fresh?" mfresh":"");
       var tap=opts.onWord?(' onclick="'+opts.onWord+'(this)"'):"";
-      return '<span class="'+cls+'" data-page="'+data.page+'" data-vk="'+esc(w.verse_key||"")+
+      var wordHtml='<span class="'+cls+'" data-page="'+data.page+'" data-vk="'+esc(w.verse_key||"")+
         '" data-pos="'+w.position+'" data-err="'+(err?err.id:"")+'"'+tap+'>'+esc(w.text)+'</span>';
+      if(opts.errorBadges&&err){
+        var range=errorWordRange(err);
+        if(range&&w.position===range.from){
+          var badge='<span class="merr-badge"><b>'+esc(ERR_CATS[err.category]||err.category||"خطأ")+'</b>'+
+            (err.note?'<small>'+esc(err.note)+'</small>':"")+'</span>';
+          return '<span class="merr-wrap'+(fresh?" mfresh-wrap":"")+'"'+
+            (fresh?' data-fresh-error="'+esc(err.id)+'"':"")+'>'+wordHtml+badge+'</span>';
+        }
+      }
+      return wordHtml;
     }).join("");
     var onlyHeader=line.words.length===1&&line.words[0].type==="surah_header";
     var onlyBismillah=line.words.length===1&&line.words[0].type==="bismillah";
@@ -1299,7 +1356,8 @@ function renderMushafData(data,opts){
       line.words.length<=2?" mline-center":"");
     return '<div class="'+cls+'">'+words+'</div>';
   }).join("");
-  return '<div class="mpage'+(fs>26?" mzoom":"")+'" style="--mfs:'+fs+'px" dir="rtl">'+lines+
+  return '<div class="mpage'+(opts.blank?" mpage-blank":"")+(fs>26?" mzoom":"")+
+    '" style="--mfs:'+fs+'px" dir="rtl">'+lines+
     '<div class="mpage-num">'+ar(data.page)+'</div></div>';
 }
 function readerControls(page){
@@ -1534,8 +1592,11 @@ function sessionPage(){
     return '<button class="'+(sessionState.cat===c?"on":"")+'" onclick="setSessionCat(\''+c+'\')">'+ERR_CATS[c]+'</button>';
   }).join("");
   var validPages=(sessionState.pages||[]).filter(function(pg){return pg&&Array.isArray(pg.lines)&&pg.lines.length;});
+  var liveHere=!!(liveCall&&liveCall.wardId===w.id&&liveCall.role!=="student");
   var pages=validPages.map(function(pg){
-    return renderMushafData(pg,{errors:errs,sel:sessionState.sel,onWord:"sessionWordTap"});
+    return renderMushafData(pg,{errors:errs,sel:sessionState.sel,onWord:"sessionWordTap",
+      revealedAyahs:currentLiveRevealed(w.id),markRevealed:liveHere,
+      onAyahEnd:liveHere?"liveAyahEndTap":null});
   }).join("");
   var sessionStatus=sessionState.loading&&!validPages.length?emptyBox("جارٍ فتح صفحات الورد من داخل التطبيق…")
     :(sessionState.error?'<div class="card" style="border:1.5px solid #d97706"><b style="color:#b45309">تعذر فتح نص الورد كاملًا</b><p style="line-height:1.9;margin:8px 0">'+esc(sessionState.error)+'</p><button class="btn" onclick="retrySessionPages()">إعادة فتح نص الورد</button></div>'
@@ -1555,7 +1616,7 @@ function sessionPage(){
       (e.status==="corrected"?'<button class="pill ok" onclick="approveCorrection(\''+e.id+'\')">اعتماد التصحيح</button>':"")+'</div>';
   }).join(""):emptyBox("لا أخطاء مسجلة في هذا الورد بعد. اضغط الكلمة الخطأ لتسجيلها.");
   return header("جلسة التسميع",studentName(w.student_id)+" · "+(PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to))+
-    sessionLiveHtml(w)+
+    sessionLiveHtml(w)+liveRevealControlsHtml(w)+
     (w.request_note?'<div class="note"><b>ملاحظة الطالب</b><small>'+esc(w.request_note)+'</small></div>':"")+
     (w.audio_path?'<div class="card session-audio"><h3>تسميع الطالب الصوتي</h3><p>أرسله '+esc(studentName(w.student_id))+
       ' · '+esc(fmtDateTime(audioSentAt(w)))+' · استمع إليه هنا قبل اعتماد الإتقان أو طلب الإعادة.</p>'+
@@ -1620,6 +1681,7 @@ window.saveSessionError=async function(){
       toast("سُجّل الخطأ، لكن قاعدة البيانات تحتاج تنفيذ قسم أعمدة verse_key في المخطط");
     }
     if(rows&&rows[0])cache.errors.push(rows[0]);
+    broadcastLiveError((rows&&rows[0])||body);
     sessionState.sel=null;sessionState.note="";
     toast("سُجّل خطأ "+ERR_CATS[sessionState.cat]+" على الكلمة المحددة");
   }catch(e){toast(netErr(e));}
@@ -2607,7 +2669,7 @@ document.addEventListener("pointerdown",function(e){
    على الشبكات الصارمة جدًا (NAT متماثل/جدار ناري يمنع UDP) قد لا يتصل
    الصوت بـSTUN وحده؛ عندها يظهر تنبيه واضح ويبقى التسجيل المرسَل بديلًا. */
 var liveCall=null; /* حالة المكالمة الحالية أو null */
-var livePagesState={wardId:null,pages:[],loading:false,error:""};
+var livePagesState={wardId:null,pages:[],loading:false,error:"",revealedAyahs:[],freshErrorIds:{}};
 function liveIceServers(){
   var servers=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}];
   try{
@@ -2620,6 +2682,224 @@ function liveSessionForWard(wardId){
   return (cache.liveSessions||[]).filter(function(s){
     return s.ward_id===wardId&&["waiting","active"].indexOf(s.status)>=0;
   })[0]||null;
+}
+/* ===== مصحف الطالب الفارغ: إظهار آية آية + الخطأ فورًا =====
+   الطالب يرى بنية الصفحة دون نص؛ المعلم يُظهر الآية بعد إتمامها، وأي خطأ
+   يحفظه يظهر عند الطالب مباشرة في موضعه مع نوعه. الحالة تُبث عبر قناة
+   الجلسة نفسها وتُحفظ في live_sessions.revealed_ayahs. */
+var lastLiveErrorSnapshot="";
+function normalizeRevealedAyahs(list){
+  var out=[],seen={};
+  (Array.isArray(list)?list:[]).forEach(function(vk){
+    if(typeof vk==="string"&&/^\d{1,3}:\d{1,3}$/.test(vk)&&!seen[vk]){seen[vk]=1;out.push(vk);}
+  });
+  return out;
+}
+function currentLiveRevealed(wardId){
+  if(liveCall&&liveCall.wardId===wardId)return normalizeRevealedAyahs(liveCall.revealedAyahs);
+  var row=liveSessionForWard(wardId);
+  if(row&&Array.isArray(row.revealed_ayahs))return normalizeRevealedAyahs(row.revealed_ayahs);
+  if(livePagesState.wardId===wardId)return normalizeRevealedAyahs(livePagesState.revealedAyahs);
+  return [];
+}
+function wardAyahOrder(pages){
+  var out=[],seen={};
+  (pages||[]).forEach(function(pg){
+    (pg&&pg.lines||[]).forEach(function(line){
+      (line.words||[]).forEach(function(w){
+        if(w.verse_key&&(w.type==="word"||w.type==="end")&&!seen[w.verse_key]){
+          seen[w.verse_key]=1;out.push(w.verse_key);
+        }
+      });
+    });
+  });
+  return out;
+}
+function teacherWardPages(w){
+  if(sessionState.wardId===w.id&&sessionState.pages&&sessionState.pages.length)
+    return sessionState.pages;
+  var range=wardPageRange(w),pages=[];
+  if(range)for(var pg=range.from;pg<=range.to;pg++)
+    if(pageDataCache[pg])pages.push(pageDataCache[pg]);
+  return pages;
+}
+function ayahLabel(vk){
+  var parts=String(vk||"").split(":");
+  return surahNameOf(+parts[0])+" · آية "+ar(parts[1]||"");
+}
+function setLiveRevealed(list){
+  var revealed=normalizeRevealedAyahs(list);
+  if(liveCall)liveCall.revealedAyahs=revealed;
+  livePagesState.revealedAyahs=revealed;
+  if(liveCall){
+    var row=liveSessionForWard(liveCall.wardId);
+    if(row)row.revealed_ayahs=revealed;
+  }
+  return revealed;
+}
+function scrollToLiveVerse(vk){
+  if(!vk)return;
+  requestAnimationFrame(function(){
+    var el=document.querySelector('#realPage .mword[data-vk="'+vk+'"]');
+    if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"smooth",block:"center"});
+  });
+}
+function applyLiveReveal(list){
+  var before=liveCall?normalizeRevealedAyahs(liveCall.revealedAyahs):[];
+  var revealed=setLiveRevealed(list);
+  var newly=revealed.filter(function(vk){return before.indexOf(vk)<0;})[0];
+  if(liveCall&&liveCall.role==="student"&&window.__rattelPage==="livecall"){
+    renderReal("livecall",true); scrollToLiveVerse(newly);
+  }else if(liveCall&&liveCall.role!=="student"&&window.__rattelPage==="session"){
+    renderReal("session",true);
+  }
+  return revealed;
+}
+/* المعلم يُظهر/يخفي: بث فوري للطالب ثم حفظ في قاعدة البيانات (متسلسل) */
+function publishLiveReveal(list){
+  if(!liveCall||liveCall.role==="student")return Promise.resolve();
+  var revealed=setLiveRevealed(list);
+  liveSendSignal({kind:"reveal",from:liveCall.role,revealed:revealed,
+    dbAt:liveCall.revealedDbAt||null});
+  if(window.__rattelPage==="session")renderReal("session",true);
+  var call=liveCall;
+  call.revealPersistChain=(call.revealPersistChain||Promise.resolve()).then(async function(){
+    try{
+      var res=await rpc("set_live_revealed_ayahs",
+        {p_session_id:call.sessionId,p_revealed_ayahs:revealed});
+      var row=Array.isArray(res)?res[0]:res;
+      if(row&&row.revealed_updated_at){
+        call.revealedDbAt=row.revealed_updated_at;
+        var cached=liveSessionForWard(call.wardId);
+        if(cached){cached.revealed_ayahs=revealed;
+          cached.revealed_updated_at=row.revealed_updated_at;}
+      }
+    }catch(e){
+      if(!call.revealPersistWarned){
+        call.revealPersistWarned=true;
+        toast("ظهرت الآية للطالب، لكن حفظ حالة الإظهار يحتاج تنفيذ قسم revealed_ayahs في مخطط قاعدة البيانات");
+      }
+    }
+  });
+  return call.revealPersistChain;
+}
+window.revealNextLiveAyah=function(){
+  if(!liveCall)return;
+  var w=wardById(liveCall.wardId); if(!w)return;
+  var revealed=normalizeRevealedAyahs(liveCall.revealedAyahs);
+  var next=wardAyahOrder(teacherWardPages(w)).filter(function(vk){
+    return revealed.indexOf(vk)<0;})[0];
+  if(next){buzz(12);publishLiveReveal(revealed.concat([next]));}
+};
+window.hideLastLiveAyah=function(){
+  if(!liveCall)return;
+  var w=wardById(liveCall.wardId); if(!w)return;
+  var revealed=normalizeRevealedAyahs(liveCall.revealedAyahs);
+  var order=wardAyahOrder(teacherWardPages(w));
+  var last=null;
+  order.forEach(function(vk){if(revealed.indexOf(vk)>=0)last=vk;});
+  if(last){buzz(10);publishLiveReveal(revealed.filter(function(vk){return vk!==last;}));}
+};
+window.revealAllLiveAyahs=function(){
+  if(!liveCall)return;
+  var w=wardById(liveCall.wardId); if(!w)return;
+  buzz(12);publishLiveReveal(wardAyahOrder(teacherWardPages(w)));
+};
+window.hideAllLiveAyahs=function(){
+  if(!liveCall)return;
+  buzz(10);publishLiveReveal([]);
+};
+window.liveAyahEndTap=function(el){
+  if(!liveCall||liveCall.role==="student")return;
+  var vk=el.getAttribute("data-vk"); if(!vk)return;
+  var revealed=normalizeRevealedAyahs(liveCall.revealedAyahs);
+  buzz(12);
+  publishLiveReveal(revealed.indexOf(vk)>=0
+    ? revealed.filter(function(x){return x!==vk;})
+    : revealed.concat([vk]));
+};
+/* أزرار ومؤشر الإظهار في جلسة المعلم */
+function liveRevealControlsHtml(w){
+  if(!liveCall||liveCall.wardId!==w.id||liveCall.role==="student")return "";
+  var order=wardAyahOrder(teacherWardPages(w));
+  var revealed=normalizeRevealedAyahs(liveCall.revealedAyahs);
+  var next=order.filter(function(vk){return revealed.indexOf(vk)<0;})[0];
+  return '<div class="card" id="liveRevealControls" style="border:1.5px solid #117076">'+
+    '<h3 style="color:var(--petrol)">إظهار الآيات للطالب</h3>'+
+    '<p data-reveal-status style="line-height:1.9;margin:8px 0">الطالب يرى المصحف فارغًا. '+
+    'أُظهرت '+ar(revealed.length)+' من '+ar(order.length)+' آية'+
+    (next?' · التالية: '+esc(ayahLabel(next)):' · كل الآيات ظاهرة')+
+    '. اضغط علامة نهاية الآية في الصفحة أو الزر بعد أن يخلّصها الطالب.</p>'+
+    '<div class="row2"><button class="btn" style="margin-top:0" onclick="revealNextLiveAyah()"'+
+    (next?"":" disabled")+'>أظهر الآية التالية</button>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="hideLastLiveAyah()"'+
+    (revealed.length?"":" disabled")+'>إخفاء الأخيرة</button></div>'+
+    '<div class="row2" style="margin-top:9px"><button class="btn ghost" style="margin-top:0" '+
+    'onclick="revealAllLiveAyahs()"'+(next?"":" disabled")+'>إظهار الكل</button>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="hideAllLiveAyahs()"'+
+    (revealed.length?"":" disabled")+'>إخفاء الكل</button></div></div>';
+}
+/* الخطأ المحفوظ أثناء الجلسة يصل الطالب فورًا عبر القناة نفسها */
+function liveErrorSnapshot(wardId){
+  return wardErrors(wardId).map(function(e){
+    return [e.id,e.status,e.category,e.note||"",e.verse_key||"",
+      e.word_position_from,e.word_position_to].join("|");
+  }).join(";");
+}
+function broadcastLiveError(err){
+  if(!liveCall||liveCall.role==="student"||!err||err.ward_id!==liveCall.wardId)return false;
+  lastLiveErrorSnapshot=liveErrorSnapshot(liveCall.wardId);
+  return liveSendSignal({kind:"live-error",from:liveCall.role,error:err});
+}
+function applyLiveError(err){
+  if(!err||!liveCall||err.ward_id!==liveCall.wardId)return;
+  var idx=-1;
+  (cache.errors||[]).forEach(function(e,i){if(e.id&&e.id===err.id)idx=i;});
+  if(idx>=0)cache.errors[idx]=Object.assign({},cache.errors[idx],err);
+  else cache.errors.push(err);
+  lastLiveErrorSnapshot=liveErrorSnapshot(liveCall.wardId);
+  if(err.id){
+    livePagesState.freshErrorIds=livePagesState.freshErrorIds||{};
+    livePagesState.freshErrorIds[err.id]=1;
+    setTimeout(function(){
+      if(livePagesState.freshErrorIds)delete livePagesState.freshErrorIds[err.id];
+      document.querySelectorAll('[data-fresh-error="'+err.id+'"]').forEach(function(el){
+        el.classList.remove("mfresh-wrap");el.removeAttribute("data-fresh-error");
+        var word=el.querySelector(".mword"); if(word)word.classList.remove("mfresh");
+      });
+    },5000);
+  }
+  if(liveCall.role==="student"&&window.__rattelPage==="livecall"){
+    renderReal("livecall",true);
+    requestAnimationFrame(function(){
+      var el=err.id&&document.querySelector('[data-fresh-error="'+err.id+'"]');
+      if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"smooth",block:"center"});
+    });
+  }
+}
+/* مزامنة احتياطية من قاعدة البيانات إن فات حدث بث (فحص كل ١٥ ثانية) */
+function syncLiveSharedFromCache(){
+  if(!liveCall)return;
+  var row=liveSessionForWard(liveCall.wardId);
+  var dbAt=row&&row.revealed_updated_at;
+  if(row&&Array.isArray(row.revealed_ayahs)&&dbAt&&
+     (!liveCall.revealedDbAt||String(dbAt)>String(liveCall.revealedDbAt))){
+    liveCall.revealedDbAt=dbAt;
+    if(JSON.stringify(normalizeRevealedAyahs(row.revealed_ayahs))!==
+       JSON.stringify(normalizeRevealedAyahs(liveCall.revealedAyahs)))
+      applyLiveReveal(row.revealed_ayahs);
+    else setLiveRevealed(row.revealed_ayahs);
+  }
+  var snap=liveErrorSnapshot(liveCall.wardId);
+  if(snap!==lastLiveErrorSnapshot){
+    var first=lastLiveErrorSnapshot==="";
+    lastLiveErrorSnapshot=snap;
+    if(!first&&liveCall.role==="student"&&window.__rattelPage==="livecall")
+      renderReal("livecall",true);
+    else if(!first&&liveCall.role!=="student"&&window.__rattelPage==="session"&&
+            !sessionState.sel)
+      renderReal("session",true);
+  }
 }
 function liveCallStatusText(){
   if(!liveCall)return "";
@@ -2838,6 +3118,10 @@ async function handleLiveSignal(data){
   try{
     if(data.kind==="hello"){
       liveCall.peerPresent=true;
+      if(liveCall.role!=="student")
+        liveSendSignal({kind:"reveal",from:liveCall.role,
+          revealed:normalizeRevealedAyahs(liveCall.revealedAyahs),
+          dbAt:liveCall.revealedDbAt||null});
       if(liveCall.phase==="waiting"){ liveCall.phase="connecting"; renderLiveCallBar(); }
       if(liveCall.role==="student"&&liveCall.pc&&
          (!liveCall.pc.remoteDescription||liveCall.pc.connectionState==="failed"))
@@ -2861,6 +3145,11 @@ async function handleLiveSignal(data){
       }else if(liveCall.pc){
         liveCall.pendingIce.push(data.candidate);
       }
+    }else if(data.kind==="reveal"&&liveCall.role==="student"){
+      if(data.dbAt)liveCall.revealedDbAt=data.dbAt;
+      applyLiveReveal(data.revealed||[]);
+    }else if(data.kind==="live-error"&&liveCall.role==="student"){
+      applyLiveError(data.error);
     }else if(data.kind==="restart-request"&&liveCall.role==="student"){
       makeLiveOffer(true);
     }else if(data.kind==="bye"){
@@ -2923,8 +3212,13 @@ async function startLiveEngine(opts){
     phase:"mic", muted:false, connectedAt:0, peerPresent:false,
     ws:null, pc:null, localStream:null, pendingIce:[], refSeq:0, joinRef:"1",
     heartbeat:0, helloTimer:0, clockTimer:0, waitTimer:0, disconnectTimer:0,
-    waitTimedOut:false, restartTries:0, endReason:""
+    waitTimedOut:false, restartTries:0, endReason:"",
+    revealedAyahs:normalizeRevealedAyahs(opts.revealedAyahs),
+    revealedDbAt:opts.revealedDbAt||null, revealPersistChain:null,
+    revealPersistWarned:false
   };
+  livePagesState.revealedAyahs=liveCall.revealedAyahs;
+  lastLiveErrorSnapshot=liveErrorSnapshot(opts.wardId);
   renderLiveCallBar();
   try{
     if(!(await ensureMicPermission()))
@@ -2975,26 +3269,31 @@ window.startLiveSession=async function(wardId){
   if(liveCall&&liveCall.wardId===wardId){ renderReal("livecall"); return; }
   if(liveCall){ toast("توجد جلسة مباشرة جارية أصلًا، أنهِها أولًا"); return; }
   var w=wardById(wardId); if(!w)return;
-  loading(true);
-  var row;
-  try{
-    var rows=await rpc("start_live_session",{p_ward_id:wardId});
-    row=Array.isArray(rows)?rows[0]:rows;
-    if(!row||!row.room_token)throw new Error("تعذر إنشاء الجلسة المباشرة");
-  }catch(e){ loading(false); toast(liveSchemaHint(e)); return; }
-  loading(false);
+  var row=liveSessionForWard(wardId); /* عودة لجلسة مفتوحة: تُستعاد الآيات المُظهَرة */
+  var returning=!!(row&&row.room_token);
+  if(!returning){
+    loading(true);
+    try{
+      var rows=await rpc("start_live_session",{p_ward_id:wardId});
+      row=Array.isArray(rows)?rows[0]:rows;
+      if(!row||!row.room_token)throw new Error("تعذر إنشاء الجلسة المباشرة");
+    }catch(e){ loading(false); toast(liveSchemaHint(e)); return; }
+    loading(false);
+  }
   cache.liveSessions=(cache.liveSessions||[]).filter(function(s){return s.id!==row.id;});
   cache.liveSessions.push(row);
-  livePagesState={wardId:wardId,pages:[],loading:true,error:""};
+  livePagesState={wardId:wardId,pages:[],loading:true,error:"",
+    revealedAyahs:normalizeRevealedAyahs(row.revealed_ayahs),freshErrorIds:{}};
   renderReal("livecall");
   loadLivePages(wardId);
   try{
     await startLiveEngine({sessionId:row.id,wardId:wardId,role:"student",
-      roomToken:row.room_token,peerName:row.teacher_name||"المعلم",wardLabel:liveWardLabel(w)});
-    toast("بدأت الجلسة المباشرة، وصل إشعار إلى معلمك");
+      roomToken:row.room_token,peerName:row.teacher_name||"المعلم",wardLabel:liveWardLabel(w),
+      revealedAyahs:row.revealed_ayahs,revealedDbAt:row.revealed_updated_at});
+    toast(returning?"عدت إلى الجلسة المباشرة":"بدأت الجلسة المباشرة، وصل إشعار إلى معلمك");
   }catch(e){
     toast(netErr(e));
-    rpc("end_live_session",{p_session_id:row.id}).catch(function(){});
+    if(!returning)rpc("end_live_session",{p_session_id:row.id}).catch(function(){});
     renderReal("home");
   }
 };
@@ -3019,7 +3318,9 @@ window.joinLiveSession=async function(wardId){
   try{
     await startLiveEngine({sessionId:row.id,wardId:wardId,role:"teacher",
       roomToken:row.room_token,peerName:row.student_name||studentName(w.student_id),
-      wardLabel:liveWardLabel(w)});
+      wardLabel:liveWardLabel(w),
+      revealedAyahs:row.revealed_ayahs,revealedDbAt:row.revealed_updated_at});
+    if(window.__rattelPage==="session")renderReal("session",true);
     toast("انضممت إلى الجلسة المباشرة، سمّع الطالب واستمع إليه");
   }catch(e){
     toast(netErr(e));
@@ -3029,7 +3330,8 @@ async function loadLivePages(wardId){
   var w=wardById(wardId); if(!w)return;
   var range=wardPageRange(w);
   if(!range){ livePagesState={wardId:wardId,pages:[],loading:false,
-    error:"نطاق صفحات هذا الورد غير صالح"}; 
+    error:"نطاق صفحات هذا الورد غير صالح",
+    revealedAyahs:livePagesState.revealedAyahs||[],freshErrorIds:{}};
     if(window.__rattelPage==="livecall")renderReal("livecall",true); return; }
   var wanted=[]; for(var p=range.from;p<=range.to;p++)wanted.push(p);
   var results=await Promise.all(wanted.map(async function(pg){
@@ -3046,14 +3348,19 @@ function liveCallPage(){
   var w=liveCall?wardById(liveCall.wardId):wardById(livePagesState.wardId);
   if(!w)return header("جلسة مباشرة","")+emptyBox("لا جلسة مباشرة جارية الآن.",
     '<button class="btn" onclick="realGo(\'home\')">عودة للرئيسية</button>');
+  var revealed=currentLiveRevealed(w.id);
+  var order=wardAyahOrder(livePagesState.pages||[]);
   var pages=(livePagesState.pages||[]).map(function(pg){
-    return renderMushafData(pg,{errors:wardErrors(w.id)});
+    return renderMushafData(pg,{errors:wardErrors(w.id),blank:true,
+      revealedAyahs:revealed,errorBadges:true,
+      freshErrorIds:livePagesState.freshErrorIds||{}});
   }).join("");
   return header("جلسة تسميع مباشرة",liveWardLabel(w))+
     '<div style="height:64px"></div>'+
     '<div class="card"><h3 style="color:var(--petrol)">سمّع وردك الآن</h3>'+
-    '<p style="line-height:1.9;margin:8px 0">معلمك يسمعك مباشرة وأنت تسمعه. صفحات وردك أمامك، '+
-    'ويمكنك كتم صوتك أو إنهاء الجلسة من الشريط أعلى الشاشة.</p></div>'+
+    '<p style="line-height:1.9;margin:8px 0">معلمك يسمعك مباشرة وأنت تسمعه. المصحف أمامك فارغ، '+
+    'وكل آية تخلّصها تظهر لك على طول، وأي خطأ يعلّم عليه معلمك يظهر أمامك فورًا بنوعه. '+
+    'أُظهرت '+ar(revealed.length)+' من '+ar(order.length)+' آية.</p></div>'+
     (livePagesState.loading?emptyBox("جارٍ فتح صفحات الورد من داخل التطبيق…")
       :livePagesState.error?emptyBox(livePagesState.error):pages);
 }
@@ -3092,8 +3399,25 @@ window.addEventListener("pagehide",function(){
 });
 /* خطاف تشخيص/اختبار: تشغيل المحرك مباشرة دون قاعدة البيانات */
 window.__rattelLiveTest={start:startLiveEngine,end:function(){endLiveCall(true);},
+  reveal:function(list){return publishLiveReveal(list);},
+  revealNext:function(){window.revealNextLiveAyah();},
+  sendError:function(err){return broadcastLiveError(err);},
+  renderBlank:function(data,revealed,errors,fresh){
+    return renderMushafData(data,{blank:true,revealedAyahs:revealed||[],
+      errors:errors||[],errorBadges:true,freshErrorIds:fresh||{}});},
+  setWardPages:function(wardId,pages,errors){
+    cache.wards=[{id:wardId,student_id:"student-test",plan_id:"plan-test",seq:1,
+      page_from:pages[0].page,page_to:pages[pages.length-1].page,status:"requested"}];
+    cache.plans=[{id:"plan-test",type:"new_memorization"}];
+    cache.errors=errors||[]; sessionState.wardId=wardId; sessionState.pages=pages;
+    livePagesState={wardId:wardId,pages:pages,loading:false,error:"",
+      revealedAyahs:currentLiveRevealed(wardId),freshErrorIds:{}};
+  },
   state:function(){return liveCall?{phase:liveCall.phase,role:liveCall.role,
     connected:!!liveCall.connectedAt,
+    revealedAyahs:normalizeRevealedAyahs(liveCall.revealedAyahs),
+    errors:(cache.errors||[]).slice(),
+    freshErrorIds:Object.assign({},livePagesState.freshErrorIds||{}),
     ice:liveCall.pc?liveCall.pc.iceConnectionState:null,
     conn:liveCall.pc?liveCall.pc.connectionState:null,
     localCands:liveCall.pc&&liveCall.pc.localDescription?
