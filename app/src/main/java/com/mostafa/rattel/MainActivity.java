@@ -48,6 +48,8 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(true);
+        /* قراءة بيانات صفحات المصحف من assets دون إنترنت */
+        settings.setAllowFileAccessFromFileURLs(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowContentAccess(true);
         /* لا نطلب الميكروفون عند الفتح؛ يُطلب وقت التسجيل عبر الجسر أو طلب WebView */

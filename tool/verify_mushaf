@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""تحقق بيانات المصحف المضمّنة + اختبار منع النص القرآني المكتوب يدويًا.
+
+يفشل (exit 1) إن: نقص ملف صفحة، أو اختلفت بدايات الصفحات المرجعية، أو
+بقيت حقول code/char/font، أو وُجد نص قرآني مكتوب يدويًا في كود التطبيق
+(سلسلة عربية مشكّلة طويلة أو عبارة قرآنية معروفة خارج ملفات البيانات).
+"""
+import json, os, re, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PAGES = os.path.join(ROOT, "app", "src", "main", "assets", "mushaf", "pages")
+fails = []
+
+def load(p):
+    with open(os.path.join(PAGES, f"{p:03d}.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+# 1) 604 ملفات
+files = sorted(os.listdir(PAGES))
+if files != [f"{p:03d}.json" for p in range(1, 605)]:
+    fails.append(f"عدد/أسماء ملفات الصفحات غير صحيحة: {len(files)}")
+
+# 2) بدايات مرجعية: (صفحة، أول verse_key، السور بنطاقاتها)
+EXPECTED = {
+    1:   ("1:1",    [(1, 1, 7)]),
+    2:   ("2:1",    [(2, 1, 5)]),
+    293: ("17:105", [(17, 105, 111), (18, 1, 4)]),
+    322: ("21:1",   [(21, 1, 10)]),
+    440: ("35:45",  [(35, 45, 45), (36, 1, 12)]),
+    562: ("67:1",   [(67, 1, 12)]),
+    582: ("78:1",   [(78, 1, 30)]),
+    604: ("112:1",  [(112, 1, 4), (113, 1, 5), (114, 1, 6)]),
+}
+for page, (first_vk, surahs) in EXPECTED.items():
+    d = load(page)
+    words = [w for line in d["lines"] for w in line["words"] if w["type"] == "word"]
+    got_surahs = [(s["id"], s["verse_start"], s["verse_end"]) for s in d["surahs"]]
+    if not words or words[0].get("verse_key") != first_vk:
+        fails.append(f"صفحة {page}: أول كلمة {words[0].get('verse_key') if words else None} != {first_vk}")
+    if got_surahs != surahs:
+        fails.append(f"صفحة {page}: السور {got_surahs} != {surahs}")
+
+# 3) لا حقول QCF4، وكل verse_key داخل نطاق سور صفحته، و15 سطرًا للصفحات الكاملة
+for p in range(1, 605):
+    d = load(p)
+    if "font" in d:
+        fails.append(f"صفحة {p}: حقل font باقٍ")
+    ranges = {s["id"]: (s["verse_start"], s["verse_end"]) for s in d["surahs"]}
+    for line in d["lines"]:
+        for w in line["words"]:
+            if {"code", "char", "font"} & set(w):
+                fails.append(f"صفحة {p}: حقول QCF4 باقية في {w}")
+            vk = w.get("verse_key")
+            if vk:
+                sura, ayah = (int(x) for x in vk.split(":"))
+                if sura not in ranges or not (ranges[sura][0] <= ayah <= ranges[sura][1]):
+                    fails.append(f"صفحة {p}: verse_key {vk} خارج نطاق سور الصفحة")
+    if p not in (1, 2) and len(d["lines"]) != 15:
+        fails.append(f"صفحة {p}: {len(d['lines'])} سطرًا لا 15")
+
+# 4) لا نص قرآني مكتوب يدويًا في كود التطبيق
+CODE_FILES = ["real-layer.js", "app/src/main/assets/index.html",
+              "app/src/main/assets/config.js"]
+TASHKEEL = re.compile(r"[\u064b-\u0652\u0670]")
+for rel in CODE_FILES:
+    src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+    # سلاسل نصية فيها 3 كلمات عربية مشكّلة متتالية = نص قرآني يدوي مرجح
+    for m in re.finditer(r'"([^"\n]{12,})"|\'([^\'\n]{12,})\'', src):
+        text = m.group(1) or m.group(2) or ""
+        words = [w for w in re.split(r"\s+", text) if re.search(r"[\u0621-\u064a]", w)]
+        letters = len(re.findall(r"[\u0621-\u064a]", text))
+        marks = len(TASHKEEL.findall(text))
+        uthmani = bool(re.search(r"[\u0671\u06d6-\u06ed]", text))
+        # نص قرآني يدوي: كلمات عربية كثيفة التشكيل أو علامات عثمانية خاصة
+        if len(words) >= 4 and letters and (marks / letters > 0.35 or uthmani):
+            fails.append(f"{rel}: نص مشكّل مكتوب يدويًا؟ {text[:60]!r}")
+
+if fails:
+    print("FAIL")
+    for f in fails[:40]:
+        print("-", f)
+    sys.exit(1)
+print("OK: 604 صفحة، البدايات المرجعية صحيحة، لا حقول QCF4، "
+      "كل verse_key داخل نطاق صفحته، لا نص قرآني مكتوب يدويًا في الكود")

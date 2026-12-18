@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""تحميل بيانات صفحات المصحف (تقسيم الصفحات والسطور ومواقع الكلمات) مرة واحدة.
+
+المصدر: مستودع quran-qcf4 — بيانات JSON مرخصة MIT (انظر licenses/).
+نأخذ فقط: text (يونيكود) وverse_key وposition وtype وبيانات السور والسطور.
+حقول code/char/font الخاصة بخطوط QCF4 تُحذف نهائيًا ولا تدخل التطبيق.
+النص المعروض يُرسم بخط KFGQPC HAFS Uthmanic Script من assets.
+"""
+import concurrent.futures, html, json, os, sys, urllib.request
+
+BASE = "https://raw.githubusercontent.com/MohamadHajjRabee/quran-qcf4/main/pages/{:03d}.json"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "app", "src", "main", "assets", "mushaf", "pages")
+KEEP_WORD = ("text", "type", "verse_key", "position", "sura")
+KEEP_SURAH = ("id", "name", "name_arabic", "verse_start", "verse_end")
+
+def clean_text(text):
+    # فك كيانات HTML الرقمية آليًا (مثل &#1756;) إلى حرفها اليونيكود؛
+    # لا تعديل يدوي لأي كلمة، والنص يبقى كما في المصدر.
+    text = html.unescape(text)
+    # مواضع السجدة في المصدر بصيغة #1969 بدل علامة السجدة؛
+    # تحويل آلي معتمد من المالك (2026-12-18) إلى ۩ (U+06E9).
+    return text.replace("#1969", "۩")
+
+def fetch(page):
+    with urllib.request.urlopen(BASE.format(page), timeout=60) as r:
+        data = json.load(r)
+    assert data["page"] == page, f"page mismatch {page}"
+    clean = {
+        "page": data["page"],
+        "surahs": [{k: s[k] for k in KEEP_SURAH if k in s} for s in data.get("surahs", [])],
+        "lines": [
+            {"line": line["line"],
+             "words": [{k: (clean_text(w[k]) if k == "text" else w[k])
+                        for k in KEEP_WORD if k in w} for w in line["words"]]}
+            for line in data["lines"]
+        ],
+    }
+    path = os.path.join(OUT, f"{page:03d}.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(clean, f, ensure_ascii=False, separators=(",", ":"))
+    return page
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    pages = range(1, 605)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as ex:
+        done = list(ex.map(fetch, pages))
+    print(f"fetched {len(done)} pages -> {OUT}")
+    total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
+    print(f"total size: {total} bytes ({total/1048576:.2f} MB)")
+
+if __name__ == "__main__":
+    main()

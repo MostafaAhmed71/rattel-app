@@ -1072,3 +1072,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.delete_ward_audio(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.delete_ward_audio(UUID) TO authenticated;
+
+-- ===========================================================================
+-- تسجيل الخطأ على الكلمة نفسها: verse_key + مواضع الكلمات
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم على مشروع Supabase حتى تُحفظ
+-- أعمدة verse_key/word_position_from/word_position_to؛ قبله يحفظ التطبيق
+-- الخطأ بالحقول القديمة وينبّه لذلك. لا إحداثيات x/y: marker_x/marker_y
+-- غير موجودة في الجدول ولا تُستخدم.
+-- ===========================================================================
+ALTER TABLE public.errors
+    ADD COLUMN IF NOT EXISTS verse_key TEXT,
+    ADD COLUMN IF NOT EXISTS word_position_from INTEGER CHECK (word_position_from >= 1),
+    ADD COLUMN IF NOT EXISTS word_position_to INTEGER CHECK (word_position_to >= 1);
+CREATE INDEX IF NOT EXISTS idx_errors_verse_key ON public.errors(verse_key);
