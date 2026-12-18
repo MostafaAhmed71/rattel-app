@@ -90,6 +90,49 @@ async function ensureSession(){
 function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body:args||{}}); }
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
+/* ===== تحديث التطبيق ===== */
+var APP_VERSION_CODE = 5;
+var pendingUpdate = null;
+function currentVersionCode(){
+  try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
+  return APP_VERSION_CODE;
+}
+window.dismissUpdate=function(){
+  var el=document.getElementById("updateBanner"); if(el) el.remove();
+  try{ sessionStorage.setItem("rattel_update_dismissed", String(pendingUpdate?pendingUpdate.version_code:"")); }catch(e){}
+};
+window.startUpdate=function(){
+  if(!pendingUpdate||!pendingUpdate.apk_url) return;
+  if(window.Android && Android.updateApp){ Android.updateApp(pendingUpdate.apk_url); }
+  else{ window.open(pendingUpdate.apk_url,"_blank"); }
+  toast("جارٍ تنزيل التحديث… سيفتح التثبيت عند اكتماله");
+};
+function showUpdateBanner(rel){
+  if(document.getElementById("updateBanner")) return;
+  var el=document.createElement("div");
+  el.id="updateBanner";
+  el.setAttribute("style","position:fixed;right:14px;left:14px;bottom:86px;z-index:60;background:#0b4a4e;color:#fff;border-radius:20px;padding:16px;box-shadow:0 16px 34px rgba(8,63,67,.35);font-family:inherit");
+  el.innerHTML='<div style="font-weight:800;font-size:17px;margin-bottom:4px">يوجد تحديث جديد ('+esc(rel.version_name||rel.version_code)+')</div>'+
+    (rel.notes?'<div style="font-size:14px;line-height:1.8;color:#d7e8e6">'+esc(rel.notes)+'</div>':'')+
+    '<div style="display:flex;gap:10px;margin-top:12px">'+
+    '<button onclick="startUpdate()" style="flex:1;background:#e0a11c;color:#fff;border:0;border-radius:13px;padding:13px;font-weight:800;font-size:16px;font-family:inherit">حدّث الآن</button>'+
+    '<button onclick="dismissUpdate()" style="flex:1;background:transparent;color:#fff;border:1.5px solid rgba(255,255,255,.55);border-radius:13px;padding:13px;font-weight:800;font-size:16px;font-family:inherit">لاحقًا</button></div>';
+  document.body.appendChild(el);
+}
+async function checkForUpdate(){
+  if(!SB_URL||!SB_KEY) return;
+  try{
+    var rows=await select("app_releases","select=*&order=version_code.desc&limit=1");
+    var rel=rows&&rows[0];
+    if(!rel||!(rel.version_code>currentVersionCode())) return;
+    var dismissed=""; try{ dismissed=sessionStorage.getItem("rattel_update_dismissed")||""; }catch(e){}
+    if(dismissed===String(rel.version_code)) return;
+    pendingUpdate=rel;
+    showUpdateBanner(rel);
+  }catch(e){ /* فحص التحديث صامت عند غياب الشبكة أو الجدول */ }
+}
+
+
 /* ===== auth UI ===== */
 window.showAuth=function(tab){
   ["login","signup","claim"].forEach(function(t){
@@ -180,6 +223,7 @@ window.enterReal=async function(){
     document.getElementById("realUI").style.display="flex";
     await loadRealData();
     renderReal(profile.role==="student"?"home":"dash");
+    checkForUpdate();
   }catch(e){
     authMsg(netErr(e));
   }
@@ -1021,6 +1065,7 @@ window.realGo=function(page){ if(realMode) renderReal(page); };
 document.addEventListener("DOMContentLoaded",async function(){
   applySettings();
   showAuth("login");
+  checkForUpdate();
   if(SB_URL && SB_KEY && await ensureSession()){
     enterReal();
   }

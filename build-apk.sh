@@ -12,7 +12,7 @@ find "$APP/res" -type f | while read f; do "$BT/aapt2" compile -o "$OUT/res" "$f
 # link
 "$BT/aapt2" link -o "$OUT/unsigned.apk" -I "$AJAR" --manifest "$APP/AndroidManifest.xml" -A "$APP/assets" "$OUT"/res/*.flat --auto-add-overlay
 # compile java
-"$JAVA_HOME/bin/javac" -source 17 -target 17 -cp "$AJAR" -d "$OUT/classes" $(find "$APP/java" -name '*.java')
+"$JAVA_HOME/bin/javac" -encoding UTF-8 -source 17 -target 17 -cp "$AJAR" -d "$OUT/classes" $(find "$APP/java" -name '*.java')
 # dex
 "$BT/d8" --lib "$AJAR" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 # add dex
