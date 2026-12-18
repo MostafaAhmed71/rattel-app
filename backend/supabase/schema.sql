@@ -1085,3 +1085,168 @@ ALTER TABLE public.errors
     ADD COLUMN IF NOT EXISTS word_position_from INTEGER CHECK (word_position_from >= 1),
     ADD COLUMN IF NOT EXISTS word_position_to INTEGER CHECK (word_position_to >= 1);
 CREATE INDEX IF NOT EXISTS idx_errors_verse_key ON public.errors(verse_key);
+
+-- ===========================================================================
+-- جلسة التسميع المباشرة (مكالمة صوتية حية WebRTC)
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم على مشروع Supabase حتى يعمل زر
+-- «ابدأ جلسة تسميع مباشرة»؛ قبله يعرض التطبيق تنبيهًا بذلك.
+-- الصوت ينتقل بين الجهازين مباشرة ولا يمر بقاعدة البيانات؛ هنا فقط
+-- سجل الجلسة ورمز قناة الإشارة العشوائي وإشعار المعلم.
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS public.live_sessions (
+    id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    ward_id    UUID NOT NULL REFERENCES public.wards(id) ON DELETE CASCADE,
+    student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    teacher_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    room_token TEXT NOT NULL UNIQUE,
+    status     TEXT NOT NULL DEFAULT 'waiting'
+               CHECK (status IN ('waiting','active','ended')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at TIMESTAMPTZ,
+    ended_at   TIMESTAMPTZ
+);
+-- جلسة واحدة منتظرة/جارية لكل ورد في الوقت نفسه.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_live_sessions_one_open
+    ON public.live_sessions(ward_id) WHERE status IN ('waiting','active');
+CREATE INDEX IF NOT EXISTS idx_live_sessions_student
+    ON public.live_sessions(student_id, created_at DESC);
+
+ALTER TABLE public.live_sessions ENABLE ROW LEVEL SECURITY;
+GRANT SELECT ON public.live_sessions TO authenticated;
+-- القراءة: الطالب صاحب الورد ومعلمه والمدير فقط (رمز القناة لا يصل لغيرهم).
+-- لا كتابة مباشرة إطلاقًا: الإنشاء/الانضمام/الإنهاء عبر الدوال أدناه.
+DROP POLICY IF EXISTS live_sessions_select ON public.live_sessions;
+CREATE POLICY live_sessions_select ON public.live_sessions FOR SELECT TO authenticated
+    USING (public.can_see_student(student_id));
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+    'ward_requested', 'audio_recitation', 'audio_deleted', 'ward_approved',
+    'ward_needs_repeat', 'far_review_due', 'error_corrected', 'reward_earned',
+    'invite', 'system', 'plan_updated', 'live_session'));
+
+-- إغلاق الجلسات المعلقة (انتظار تجاوز ١٥ دقيقة أو مكالمة تجاوزت ٣ ساعات).
+CREATE OR REPLACE FUNCTION public.expire_live_sessions()
+RETURNS void
+LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+    UPDATE public.live_sessions
+       SET status = 'ended', ended_at = now()
+     WHERE (status = 'waiting' AND created_at < now() - interval '15 minutes')
+        OR (status = 'active'  AND created_at < now() - interval '3 hours')
+$$;
+REVOKE ALL ON FUNCTION public.expire_live_sessions() FROM PUBLIC, anon, authenticated;
+
+-- الطالب يبدأ جلسة مباشرة لورده: ينشئ رمز قناة عشوائيًا، يجعل الورد
+-- «مطلوبًا»، ويُشعر معلمه (أو المديرين إن لم يكن له معلم).
+CREATE OR REPLACE FUNCTION public.start_live_session(p_ward_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_ward public.wards%ROWTYPE;
+    v_teacher UUID;
+    v_student_name TEXT;
+    v_teacher_name TEXT;
+    v_plan_type TEXT;
+    v_session public.live_sessions%ROWTYPE;
+BEGIN
+    PERFORM public.expire_live_sessions();
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    IF v_ward.student_id <> auth.uid() THEN
+        RAISE EXCEPTION 'بدء الجلسة المباشرة لصاحب الورد فقط';
+    END IF;
+    IF v_ward.status NOT IN ('ready','requested','needs_repeat') THEN
+        RAISE EXCEPTION 'هذا الورد غير متاح للتسميع الآن';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.live_sessions
+                WHERE ward_id = p_ward_id AND status IN ('waiting','active')) THEN
+        RAISE EXCEPTION 'توجد جلسة مباشرة جارية لهذا الورد أصلًا';
+    END IF;
+
+    SELECT teacher_id, name INTO v_teacher, v_student_name
+      FROM public.profiles WHERE id = v_ward.student_id;
+    SELECT name INTO v_teacher_name FROM public.profiles WHERE id = v_teacher;
+    SELECT type INTO v_plan_type FROM public.plans WHERE id = v_ward.plan_id;
+
+    INSERT INTO public.live_sessions (ward_id, student_id, teacher_id, room_token)
+    VALUES (p_ward_id, v_ward.student_id, v_teacher,
+            replace(gen_random_uuid()::TEXT, '-', ''))
+    RETURNING * INTO v_session;
+
+    IF v_ward.status IN ('ready','needs_repeat') THEN
+        UPDATE public.wards
+           SET status = 'requested', requested_at = now()
+         WHERE id = p_ward_id;
+    END IF;
+
+    IF v_teacher IS NOT NULL THEN
+        INSERT INTO public.notifications (user_id, type, title, body, ward_id, plan_id)
+        VALUES (v_teacher, 'live_session', 'طالبك يسمّع مباشرة الآن',
+            COALESCE(v_student_name, 'طالبك') || ' بدأ جلسة تسميع مباشرة لورد ' ||
+            v_ward.seq::TEXT || ' (الصفحات ' || v_ward.page_from::TEXT ||
+            '–' || v_ward.page_to::TEXT || '). اضغط للانضمام وسماعه لحظيًا.',
+            p_ward_id, v_ward.plan_id);
+    ELSE
+        INSERT INTO public.notifications (user_id, type, title, body, ward_id, plan_id)
+        SELECT id, 'live_session', 'طالب يسمّع مباشرة الآن',
+            COALESCE(v_student_name, 'طالب') || ' بدأ جلسة تسميع مباشرة لورد ' ||
+            v_ward.seq::TEXT || ' (الصفحات ' || v_ward.page_from::TEXT ||
+            '–' || v_ward.page_to::TEXT || '). اضغط للانضمام وسماعه لحظيًا.',
+            p_ward_id, v_ward.plan_id
+          FROM public.profiles WHERE role = 'admin' AND is_active;
+    END IF;
+
+    RETURN to_jsonb(v_session) || jsonb_build_object(
+        'teacher_name', COALESCE(v_teacher_name, 'المعلم'),
+        'student_name', COALESCE(v_student_name, 'الطالب'));
+END $$;
+REVOKE ALL ON FUNCTION public.start_live_session(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.start_live_session(UUID) TO authenticated;
+
+-- المعلم (أو المدير) ينضم لجلسة منتظرة لورد طالبِه.
+CREATE OR REPLACE FUNCTION public.join_live_session(p_ward_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_session public.live_sessions%ROWTYPE;
+    v_student_name TEXT;
+BEGIN
+    PERFORM public.expire_live_sessions();
+    SELECT * INTO v_session FROM public.live_sessions
+     WHERE ward_id = p_ward_id AND status IN ('waiting','active')
+     ORDER BY created_at DESC LIMIT 1 FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'لا توجد جلسة مباشرة منتظرة لهذا الورد';
+    END IF;
+    IF NOT (public.is_admin() OR public.is_teacher_of(v_session.student_id)) THEN
+        RAISE EXCEPTION 'الانضمام للجلسة المباشرة لمعلم الطالب أو المدير فقط';
+    END IF;
+    UPDATE public.live_sessions
+       SET status = 'active', started_at = COALESCE(started_at, now())
+     WHERE id = v_session.id
+    RETURNING * INTO v_session;
+    SELECT name INTO v_student_name FROM public.profiles WHERE id = v_session.student_id;
+    RETURN to_jsonb(v_session) || jsonb_build_object(
+        'student_name', COALESCE(v_student_name, 'الطالب'));
+END $$;
+REVOKE ALL ON FUNCTION public.join_live_session(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.join_live_session(UUID) TO authenticated;
+
+-- أي طرف في الجلسة (الطالب/معلمه/المدير) ينهيها.
+CREATE OR REPLACE FUNCTION public.end_live_session(p_session_id UUID)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_session public.live_sessions%ROWTYPE;
+BEGIN
+    SELECT * INTO v_session FROM public.live_sessions WHERE id = p_session_id FOR UPDATE;
+    IF NOT FOUND THEN RETURN; END IF;
+    IF NOT public.can_see_student(v_session.student_id) THEN
+        RAISE EXCEPTION 'إنهاء الجلسة لأطرافها فقط';
+    END IF;
+    UPDATE public.live_sessions
+       SET status = 'ended', ended_at = COALESCE(ended_at, now())
+     WHERE id = p_session_id;
+END $$;
+REVOKE ALL ON FUNCTION public.end_live_session(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.end_live_session(UUID) TO authenticated;

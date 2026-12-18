@@ -6,7 +6,7 @@ var SB_URL = (CFG.supabaseUrl || "").replace(/\/$/, "");
 var SB_KEY = CFG.supabaseAnonKey || "";
 var SESSION_KEY = "rattel_session_v1";
 var session = null, profile = null, realMode = false;
-var cache = { plans:[], wards:[], students:[], notifications:[], adhkar:null, profiles:[], errors:[], rewards:[] };
+var cache = { plans:[], wards:[], students:[], notifications:[], adhkar:null, profiles:[], errors:[], rewards:[], liveSessions:[] };
 var planTab = "basic_review";
 var ADHKAR_REAL = [
   { key:"subhanallah", text:"سبحان الله وبحمده", target:100 },
@@ -109,7 +109,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 13;
+var APP_VERSION_CODE = 14;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -228,6 +228,7 @@ window.doClaim=async function(){
   loading(false);
 };
 window.doLogout=async function(){
+  if(liveCall)endLiveCall(true);
   loading(true);
   try{ await sbFetch("/auth/v1/logout",{method:"POST",body:{}}); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
@@ -281,10 +282,11 @@ window.enterReal=async function(){
 };
 async function loadRealData(){
   /* بناء نسخة جديدة ثم استبدالها دفعة واحدة حتى لا تفرغ الشاشة إن فشل جلب أثناء التحديث الحي */
-  var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[]};
+  var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[],liveSessions:[]};
   next.notifications=await select("notifications","select=*&user_id=eq."+profile.id+"&order=created_at.desc&limit=30")||[];
   try{next.errors=await select("errors","select=*&order=created_at.desc&limit=300")||[];}catch(e){next.errors=cache.errors||[];}
   try{next.rewards=await select("rewards","select=*&order=week_start.desc&limit=100")||[];}catch(e){next.rewards=cache.rewards||[];}
+  try{next.liveSessions=await select("live_sessions","select=*&status=in.(waiting,active)&order=created_at.desc&limit=20")||[];}catch(e){next.liveSessions=cache.liveSessions||[];}
   if(profile.role==="student"){
     next.plans=await select("plans","select=*&student_id=eq."+profile.id+"&status=eq.active&order=created_at")||[];
     next.wards=await select("wards","select=*&student_id=eq."+profile.id+"&order=due_on.asc,seq.asc")||[];
@@ -332,6 +334,11 @@ function notificationDestination(n){
     return {kind:"rewards",label:"فتح المكافآت",planId:planId};
   if(type==="plan_updated"||/عدّل معلمك خطتك|تعديل الخطة/.test(title))
     return {kind:"plan",label:"فتح الخطة",planId:planId};
+  if(type==="live_session"||/جلسة تسميع مباشرة|يسمّع مباشرة/.test(title)){
+    if(profile&&profile.role!=="student")
+      return {kind:"session",label:"الانضمام للجلسة المباشرة",planId:planId};
+    return {kind:"home",label:"فتح وردي",planId:planId};
+  }
   if(type==="ward_requested"||type==="audio_recitation"||type==="error_corrected"||
      /يطلب التسميع|تسميعًا صوتيًا|تسميع صوتي|متشابهات/.test(title)){
     if(profile&&profile.role!=="student")
@@ -456,7 +463,8 @@ function liveSignature(){
     m(cache.plans,["id","status","page_from","page_to","surah_from","surah_to","amount","direction","start_on","days","student_id"]),
     m(cache.students,["id","name","role","teacher_id","is_active"]),
     m(cache.errors,["id","status","category","note","word_text","verse_key","word_position_from","word_position_to"]),
-    m(cache.rewards,["id","status","title","student_id","week_start"])
+    m(cache.rewards,["id","status","title","student_id","week_start"]),
+    m(cache.liveSessions,["id","ward_id","status","created_at"])
   ].join("#");
 }
 function updateBellBadge(){
@@ -524,7 +532,7 @@ function announceNewNotifications(list){
 function livePageBusy(){
   var page=window.__rattelPage||"";
   /* لا إعادة رسم أثناء نموذج أو جلسة تسميع أو مصحف يقرأ/يستمع أو أذكار أو إعدادات */
-  if(["newplan","planedit","session","mushaf","adhkar"].indexOf(page)>=0)return true;
+  if(["newplan","planedit","session","mushaf","adhkar","livecall"].indexOf(page)>=0)return true;
   if(page==="rewards"&&profile&&profile.role!=="student")return true; /* نموذج إنشاء مكافأة */
   try{ if(typeof recorder!=="undefined"&&recorder&&
         (recorder.state==="recording"||recorder.state==="paused"))return true; }catch(e){}
@@ -707,6 +715,9 @@ function studentHome(){
       '<br>الاستحقاق: '+esc(w.due_on)+' · '+esc(STATUS_NAMES[w.status])+'</div>'+
       '<button class="btn" '+(canRequest?'onclick="realRequestWard(\''+w.id+'\')"':"disabled")+'>'+
       (w.status==="requested"?"تم إرسال الطلب للمعلم":"طلب التسميع")+'</button>'+
+      '<button class="btn petrol" onclick="startLiveSession(\''+w.id+'\')">'+
+      (liveSessionForWard(w.id)?"العودة للجلسة المباشرة":"ابدأ جلسة تسميع مباشرة")+'</button>'+
+      '<div class="s" style="margin-top:8px">في الجلسة المباشرة تسمّع بصوتك ومعلمك يسمعك لحظيًا وتسمعه.</div>'+
       '</div>';
   }
   var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
@@ -868,6 +879,8 @@ function teacherDash(){
       (w.request_note?'<br>'+esc(w.request_note):"")+
       (w.audio_path?'<br><b style="color:#137333">وصل تسميع صوتي · '+esc(fmtDateTime(audioSentAt(w)))+'</b>':"")+'</small></span>'+
       '<span style="display:flex;flex-direction:column;gap:6px">'+
+      (liveSessionForWard(w.id)&&liveSessionForWard(w.id).status==="waiting"
+        ?'<button class="pill ok" onclick="joinLiveSession(\''+w.id+'\')">انضم للجلسة المباشرة</button>':"")+
       '<button class="pill due" onclick="openSession(\''+w.id+'\')">جلسة التسميع</button>'+
       '<button class="pill ok" onclick="realDecide(\''+w.id+'\',true)">اعتماد الإتقان</button>'+
       '<button class="pill due" onclick="realDecide(\''+w.id+'\',false)">طلب إعادة</button></span></div>';
@@ -877,6 +890,7 @@ function teacherDash(){
     '<div class="stats">'+statCard(req.length,"بانتظار التسميع",true,"clock")+
     statCard(cache.students.filter(function(s){return s.role==="student";}).length,"طالب",false,"users")+
     statCard(late.length,"ورد متأخر",true,"alert")+'</div>'+
+    liveSessionsSection()+
     '<div class="sec"><h2>طلبات التسميع</h2><span onclick="realReload(\'dash\')" style="cursor:pointer">تحديث</span></div>'+
     '<div style="display:flex;flex-direction:column;gap:11px">'+list+'</div>'+
     audioInboxSection()+
@@ -1541,6 +1555,7 @@ function sessionPage(){
       (e.status==="corrected"?'<button class="pill ok" onclick="approveCorrection(\''+e.id+'\')">اعتماد التصحيح</button>':"")+'</div>';
   }).join(""):emptyBox("لا أخطاء مسجلة في هذا الورد بعد. اضغط الكلمة الخطأ لتسجيلها.");
   return header("جلسة التسميع",studentName(w.student_id)+" · "+(PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to))+
+    sessionLiveHtml(w)+
     (w.request_note?'<div class="note"><b>ملاحظة الطالب</b><small>'+esc(w.request_note)+'</small></div>':"")+
     (w.audio_path?'<div class="card session-audio"><h3>تسميع الطالب الصوتي</h3><p>أرسله '+esc(studentName(w.student_id))+
       ' · '+esc(fmtDateTime(audioSentAt(w)))+' · استمع إليه هنا قبل اعتماد الإتقان أو طلب الإعادة.</p>'+
@@ -2578,6 +2593,514 @@ document.addEventListener("pointerdown",function(e){
   b.appendChild(s);setTimeout(function(){s.remove();},600);
 },true);
 
+
+/* ===== جلسة التسميع المباشرة: مكالمة صوتية حية (WebRTC) =====
+   الطالب يسمّع مباشرة والمعلم يسمعه لحظيًا، وكلاهما يسمع الآخر.
+   الإشارة (signaling) عبر Supabase Realtime Broadcast بقناة خاصة لكل جلسة
+   (ward id + رمز عشوائي من قاعدة البيانات) بـWebSocket مباشرة على بروتوكول
+   Phoenix channels، دون أي مكتبة خارجية. الصوت نفسه ينتقل بين الجهازين
+   مباشرة (DTLS-SRTP مشفر) ولا يمر بقاعدة البيانات.
+   STUN عام من Google؛ لا TURN مضمّنًا: لا يوجد TURN مجاني موثوق ببيانات
+   اعتماد عامة موثقة رسميًا، وبيانات الاعتماد المشتركة المنشورة في المنتديات
+   قد تُلغى أو تُساء. إن أضاف المالك TURN خاصًا به يوضع في
+   RATTEL_CONFIG.turnServers (مصفوفة iceServers) فيُستخدم فورًا.
+   على الشبكات الصارمة جدًا (NAT متماثل/جدار ناري يمنع UDP) قد لا يتصل
+   الصوت بـSTUN وحده؛ عندها يظهر تنبيه واضح ويبقى التسجيل المرسَل بديلًا. */
+var liveCall=null; /* حالة المكالمة الحالية أو null */
+var livePagesState={wardId:null,pages:[],loading:false,error:""};
+function liveIceServers(){
+  var servers=[{urls:["stun:stun.l.google.com:19302","stun:stun1.l.google.com:19302"]}];
+  try{
+    var extra=(window.RATTEL_CONFIG||{}).turnServers;
+    if(Array.isArray(extra))extra.forEach(function(s){ if(s&&s.urls)servers.push(s); });
+  }catch(e){}
+  return servers;
+}
+function liveSessionForWard(wardId){
+  return (cache.liveSessions||[]).filter(function(s){
+    return s.ward_id===wardId&&["waiting","active"].indexOf(s.status)>=0;
+  })[0]||null;
+}
+function liveCallStatusText(){
+  if(!liveCall)return "";
+  switch(liveCall.phase){
+    case "mic": return "جارٍ فتح الميكروفون…";
+    case "joining": return "جارٍ الاتصال بقناة الجلسة…";
+    case "waiting": return liveCall.role==="student"
+      ? "بانتظار انضمام المعلم… أبقِ التطبيق مفتوحًا"
+      : "بانتظار الطالب…";
+    case "connecting": return "جارٍ توصيل الصوت…";
+    case "connected": return "متصل — الصوت مباشر الآن";
+    case "reconnecting": return "انقطع الصوت مؤقتًا، جارٍ إعادة التوصيل…";
+    case "ended": return liveCall.endReason||"انتهت الجلسة";
+    default: return "";
+  }
+}
+function liveCallElapsed(){
+  if(!liveCall||!liveCall.connectedAt)return 0;
+  return Math.floor((Date.now()-liveCall.connectedAt)/1000);
+}
+/* شريط مكالمة ثابت أعلى الشاشة: لا يغلق جلسة المعلم ولا صفحات الطالب */
+function renderLiveCallBar(){
+  var old=document.getElementById("liveCallBar");
+  if(!liveCall){ if(old)old.remove(); return; }
+  var el=old||document.createElement("div");
+  el.id="liveCallBar";
+  el.setAttribute("style","position:fixed;right:12px;left:12px;top:calc(10px + env(safe-area-inset-top));z-index:90;"+
+    "background:linear-gradient(145deg,#117076,#07363a);color:#fff;border-radius:20px;padding:13px 15px;"+
+    "box-shadow:0 20px 44px rgba(8,63,67,.5);font-family:inherit");
+  var connected=liveCall.phase==="connected";
+  var dot=connected?"#37d67a":(liveCall.phase==="ended"?"#e05a4e":"#f3c96b");
+  el.innerHTML=
+    '<div style="display:flex;gap:10px;align-items:center">'+
+    '<span style="width:11px;height:11px;border-radius:50%;background:'+dot+';flex:none;'+
+      (connected?"":"animation:bannerIn .8s infinite alternate")+'"></span>'+
+    '<div style="flex:1;min-width:0"><div style="font-weight:900;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+
+      "جلسة مباشرة مع "+esc(liveCall.peerName||"الطرف الآخر")+
+      (liveCall.wardLabel?' <span style="color:#f3c96b;font-size:13px">'+esc(liveCall.wardLabel)+"</span>":"")+"</div>"+
+    '<div id="liveCallStatus" style="font-size:13px;color:#d7e8e6;line-height:1.6">'+esc(liveCallStatusText())+
+      (connected?' · <span id="liveCallTimer">'+fmtDuration(liveCallElapsed())+"</span>":"")+"</div></div>"+
+    (liveCall.phase!=="ended"
+      ? '<button onclick="toggleLiveMute()" style="background:'+(liveCall.muted?"#e0a11c":"rgba(255,255,255,.16)")+
+        ';color:#fff;border:0;border-radius:13px;padding:10px 13px;font-weight:800;font-size:13.5px;font-family:inherit;flex:none">'+
+        (liveCall.muted?"إلغاء الكتم":"كتم")+"</button>"+
+        '<button onclick="endLiveCall(true)" style="background:#c0392b;color:#fff;border:0;border-radius:13px;'+
+        'padding:10px 13px;font-weight:800;font-size:13.5px;font-family:inherit;flex:none">إنهاء</button>'
+      : '<button onclick="dismissLiveCall()" style="background:rgba(255,255,255,.16);color:#fff;border:0;'+
+        'border-radius:13px;padding:10px 13px;font-weight:800;font-size:13.5px;font-family:inherit;flex:none">إغلاق</button>')+
+    "</div>"+
+    (liveCall.waitTimedOut&&liveCall.phase==="waiting"
+      ? '<div style="margin-top:10px;font-size:13.5px;line-height:1.8;color:#ffe9b8">'+
+        "المعلم لم ينضم بعد. يمكنك الاستمرار في الانتظار، أو إنهاء الجلسة وإرسال تسجيل صوتي بدلًا منها."+
+        '<div style="display:flex;gap:8px;margin-top:8px">'+
+        '<button onclick="extendLiveWait()" style="flex:1;background:#e0a11c;color:#fff;border:0;border-radius:12px;padding:10px;font-weight:800;font-family:inherit">الاستمرار في الانتظار</button>'+
+        '<button onclick="endLiveCall(true);realGo(\'home\')" style="flex:1;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:12px;padding:10px;font-weight:800;font-family:inherit">تسجيل صوتي بدلًا منها</button>'+
+        "</div></div>"
+      : "");
+  if(!old)document.body.appendChild(el);
+}
+function updateLiveCallBar(){ renderLiveCallBar(); }
+window.toggleLiveMute=function(){
+  if(!liveCall||!liveCall.localStream)return;
+  liveCall.muted=!liveCall.muted;
+  liveCall.localStream.getAudioTracks().forEach(function(t){ t.enabled=!liveCall.muted; });
+  buzz(10); renderLiveCallBar();
+};
+window.extendLiveWait=function(){
+  if(!liveCall)return;
+  liveCall.waitTimedOut=false; armLiveWaitTimeout(); renderLiveCallBar();
+};
+window.dismissLiveCall=function(){
+  cleanupLiveCall(); renderLiveCallBar();
+  if(window.__rattelPage==="livecall")renderReal("home");
+};
+/* ===== إشارة Phoenix channels فوق WebSocket ===== */
+function liveSignalUrl(){
+  var base=SB_URL.replace(/^http/,"ws");
+  return base+"/realtime/v1/websocket?apikey="+encodeURIComponent(SB_KEY)+"&vsn=1.0.0";
+}
+function liveSendSignal(data){
+  if(!liveCall||!liveCall.ws||liveCall.ws.readyState!==1)return false;
+  liveCall.refSeq=(liveCall.refSeq||0)+1;
+  try{
+    liveCall.ws.send(JSON.stringify({
+      topic:liveCall.topic, event:"broadcast",
+      payload:{event:"signal", type:"broadcast", payload:data},
+      ref:String(liveCall.refSeq), join_ref:liveCall.joinRef
+    }));
+    return true;
+  }catch(e){ return false; }
+}
+function connectLiveSignal(){
+  return new Promise(function(resolve,reject){
+    var ws;
+    try{ ws=new WebSocket(liveSignalUrl()); }
+    catch(e){ reject(new Error("تعذر فتح قناة الجلسة المباشرة")); return; }
+    liveCall.ws=ws;
+    var settled=false;
+    var joinTimer=setTimeout(function(){
+      if(!settled){ settled=true; reject(new Error("انتهت مهلة الاتصال بقناة الجلسة، تحقق من الإنترنت وحاول مرة أخرى")); }
+    },15000);
+    ws.onopen=function(){
+      liveCall.joinRef="1"; liveCall.refSeq=1;
+      ws.send(JSON.stringify({
+        topic:liveCall.topic, event:"phx_join",
+        payload:{
+          config:{broadcast:{self:false,ack:false},presence:{key:""},private:false},
+          access_token:(session&&session.access_token)||SB_KEY
+        },
+        ref:"1", join_ref:"1"
+      }));
+      liveCall.heartbeat=setInterval(function(){
+        if(ws.readyState===1){
+          liveCall.refSeq=(liveCall.refSeq||0)+1;
+          try{ ws.send(JSON.stringify({topic:"phoenix",event:"heartbeat",payload:{},
+            ref:String(liveCall.refSeq)})); }catch(e){}
+        }
+      },25000);
+    };
+    ws.onmessage=function(ev){
+      var msg; try{ msg=JSON.parse(ev.data); }catch(e){ return; }
+      if(!liveCall||liveCall.ws!==ws)return;
+      if(msg.event==="phx_reply"&&msg.ref==="1"){
+        var status=msg.payload&&msg.payload.status;
+        if(!settled){
+          settled=true; clearTimeout(joinTimer);
+          if(status==="ok")resolve();
+          else reject(new Error("رفض الخادم الانضمام لقناة الجلسة"));
+        }
+        return;
+      }
+      if(msg.event==="broadcast"&&msg.payload&&msg.payload.event==="signal"){
+        handleLiveSignal(msg.payload.payload||{});
+      }
+    };
+    ws.onerror=function(){
+      if(!settled){ settled=true; clearTimeout(joinTimer);
+        reject(new Error("تعذر الاتصال بقناة الجلسة المباشرة، تحقق من الإنترنت")); }
+    };
+    ws.onclose=function(){
+      if(liveCall&&liveCall.ws===ws&&liveCall.phase!=="ended"){
+        /* انقطاع قناة الإشارة لا يقطع صوتًا متصلًا أصلًا، لكنه يمنع إعادة التفاوض */
+        if(liveCall.phase!=="connected")
+          failLiveCall("انقطع الاتصال بقناة الجلسة. تحقق من الإنترنت ثم ابدأ الجلسة من جديد.");
+      }
+    };
+  });
+}
+/* ===== WebRTC: الطالب صاحب العرض (offer) دائمًا تجنبًا لتصادم العروض ===== */
+function createLivePeer(){
+  var pc=new RTCPeerConnection({iceServers:liveIceServers()});
+  liveCall.pc=pc; liveCall.pendingIce=[];
+  if(liveCall.localStream)
+    liveCall.localStream.getTracks().forEach(function(t){ pc.addTrack(t,liveCall.localStream); });
+  pc.ontrack=function(ev){
+    var audio=document.getElementById("liveRemoteAudio");
+    if(!audio){
+      audio=document.createElement("audio");
+      audio.id="liveRemoteAudio"; audio.autoplay=true; audio.setAttribute("playsinline","");
+      audio.style.display="none"; document.body.appendChild(audio);
+    }
+    if(ev.streams&&ev.streams[0])audio.srcObject=ev.streams[0];
+    var p=audio.play(); if(p&&p.catch)p.catch(function(){});
+  };
+  pc.onicecandidate=function(ev){
+    if(ev.candidate)liveSendSignal({kind:"ice",from:liveCall.role,candidate:ev.candidate.toJSON()});
+  };
+  pc.onconnectionstatechange=function(){
+    if(!liveCall||liveCall.pc!==pc)return;
+    var st=pc.connectionState;
+    if(st==="connected"){
+      if(!liveCall.connectedAt)liveCall.connectedAt=Date.now();
+      liveCall.phase="connected"; liveCall.waitTimedOut=false;
+      clearTimeout(liveCall.waitTimer);
+      buzz(20); renderLiveCallBar();
+    }else if(st==="disconnected"){
+      if(liveCall.phase==="connected"){ liveCall.phase="reconnecting"; renderLiveCallBar(); }
+      clearTimeout(liveCall.disconnectTimer);
+      liveCall.disconnectTimer=setTimeout(function(){
+        if(liveCall&&liveCall.pc===pc&&pc.connectionState!=="connected")requestLiveIceRestart();
+      },6000);
+    }else if(st==="failed"){
+      requestLiveIceRestart();
+    }
+  };
+  return pc;
+}
+async function makeLiveOffer(iceRestart){
+  if(!liveCall||!liveCall.pc)return;
+  try{
+    var offer=await liveCall.pc.createOffer(iceRestart?{iceRestart:true}:undefined);
+    await liveCall.pc.setLocalDescription(offer);
+    liveSendSignal({kind:"offer",from:liveCall.role,sdp:liveCall.pc.localDescription});
+  }catch(e){ /* إعادة المحاولة عند وصول hello جديد أو طلب إعادة */ }
+}
+function requestLiveIceRestart(){
+  if(!liveCall||liveCall.phase==="ended")return;
+  liveCall.restartTries=(liveCall.restartTries||0)+1;
+  if(liveCall.restartTries>3){
+    failLiveCall("تعذر توصيل الصوت بين الجهازين، غالبًا بسبب شبكة صارمة. جرّب شبكة أخرى، أو أرسل تسجيلًا صوتيًا بدلًا من الجلسة المباشرة.");
+    return;
+  }
+  liveCall.phase="reconnecting"; renderLiveCallBar();
+  if(liveCall.role==="student")makeLiveOffer(true);
+  else liveSendSignal({kind:"restart-request",from:liveCall.role});
+}
+async function flushLiveIce(){
+  if(!liveCall||!liveCall.pc||!liveCall.pc.remoteDescription)return;
+  var queued=liveCall.pendingIce||[]; liveCall.pendingIce=[];
+  for(var i=0;i<queued.length;i++){
+    try{ await liveCall.pc.addIceCandidate(queued[i]); }catch(e){}
+  }
+}
+async function handleLiveSignal(data){
+  if(!liveCall||!data||data.from===liveCall.role)return;
+  try{
+    if(data.kind==="hello"){
+      liveCall.peerPresent=true;
+      if(liveCall.phase==="waiting"){ liveCall.phase="connecting"; renderLiveCallBar(); }
+      if(liveCall.role==="student"&&liveCall.pc&&
+         (!liveCall.pc.remoteDescription||liveCall.pc.connectionState==="failed"))
+        makeLiveOffer(liveCall.pc.connectionState==="failed");
+    }else if(data.kind==="offer"&&liveCall.role!=="student"){
+      if(!liveCall.pc)createLivePeer();
+      await liveCall.pc.setRemoteDescription(data.sdp);
+      await flushLiveIce();
+      var answer=await liveCall.pc.createAnswer();
+      await liveCall.pc.setLocalDescription(answer);
+      liveSendSignal({kind:"answer",from:liveCall.role,sdp:liveCall.pc.localDescription});
+      if(liveCall.phase==="waiting"){ liveCall.phase="connecting"; renderLiveCallBar(); }
+    }else if(data.kind==="answer"&&liveCall.role==="student"){
+      if(liveCall.pc&&!liveCall.pc.currentRemoteDescription){
+        await liveCall.pc.setRemoteDescription(data.sdp);
+        await flushLiveIce();
+      }
+    }else if(data.kind==="ice"&&data.candidate){
+      if(liveCall.pc&&liveCall.pc.remoteDescription){
+        try{ await liveCall.pc.addIceCandidate(data.candidate); }catch(e){}
+      }else if(liveCall.pc){
+        liveCall.pendingIce.push(data.candidate);
+      }
+    }else if(data.kind==="restart-request"&&liveCall.role==="student"){
+      makeLiveOffer(true);
+    }else if(data.kind==="bye"){
+      var wasConnected=!!liveCall.connectedAt;
+      endLiveCall(false);
+      toast(wasConnected?"أنهى الطرف الآخر الجلسة المباشرة":"غادر الطرف الآخر الجلسة قبل اكتمال الاتصال");
+    }
+  }catch(e){ /* إشارة تالفة لا تُسقط الجلسة */ }
+}
+function armLiveWaitTimeout(){
+  clearTimeout(liveCall.waitTimer);
+  liveCall.waitTimer=setTimeout(function(){
+    if(liveCall&&liveCall.phase==="waiting"&&liveCall.role==="student"){
+      liveCall.waitTimedOut=true; renderLiveCallBar();
+      try{ if(navigator.vibrate)navigator.vibrate([90,50,90]); }catch(e){}
+    }
+  },120000);
+}
+function cleanupLiveCall(){
+  if(!liveCall)return;
+  var c=liveCall; liveCall=null;
+  clearInterval(c.heartbeat); clearInterval(c.helloTimer); clearInterval(c.clockTimer);
+  clearTimeout(c.waitTimer); clearTimeout(c.disconnectTimer);
+  try{ if(c.ws){ c.ws.onclose=null; c.ws.close(); } }catch(e){}
+  try{ if(c.pc)c.pc.close(); }catch(e){}
+  if(c.localStream)c.localStream.getTracks().forEach(function(t){ t.stop(); });
+  var audio=document.getElementById("liveRemoteAudio");
+  if(audio){ try{ audio.pause(); audio.srcObject=null; }catch(e){} }
+}
+function failLiveCall(message){
+  if(!liveCall)return;
+  var sessionId=liveCall.sessionId;
+  cleanupLiveCall();
+  if(sessionId)rpc("end_live_session",{p_session_id:sessionId}).catch(function(){});
+  toast(message);
+  renderLiveCallBar();
+  if(window.__rattelPage==="livecall")renderReal("home");
+  liveRefresh(0);
+}
+window.endLiveCall=function(notifyPeer){
+  if(!liveCall)return;
+  var sessionId=liveCall.sessionId;
+  if(notifyPeer)liveSendSignal({kind:"bye",from:liveCall.role});
+  cleanupLiveCall();
+  renderLiveCallBar();
+  if(sessionId)rpc("end_live_session",{p_session_id:sessionId})
+    .then(function(){ liveRefresh(0); }).catch(function(){});
+  toast("انتهت الجلسة المباشرة");
+  if(window.__rattelPage==="livecall")renderReal("home");
+};
+/* بدء محرك المكالمة بعد الحصول على جلسة من قاعدة البيانات (رمز القناة) */
+async function startLiveEngine(opts){
+  if(liveCall)throw new Error("توجد جلسة مباشرة جارية أصلًا، أنهِها أولًا");
+  if(!window.RTCPeerConnection||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)
+    throw new Error("المكالمات الصوتية غير مدعومة على هذا الجهاز أو المتصفح");
+  liveCall={
+    sessionId:opts.sessionId||null, wardId:opts.wardId, role:opts.role,
+    peerName:opts.peerName||"", wardLabel:opts.wardLabel||"",
+    topic:"realtime:rattel-live-"+opts.wardId+"-"+opts.roomToken,
+    phase:"mic", muted:false, connectedAt:0, peerPresent:false,
+    ws:null, pc:null, localStream:null, pendingIce:[], refSeq:0, joinRef:"1",
+    heartbeat:0, helloTimer:0, clockTimer:0, waitTimer:0, disconnectTimer:0,
+    waitTimedOut:false, restartTries:0, endReason:""
+  };
+  renderLiveCallBar();
+  try{
+    if(!(await ensureMicPermission()))
+      throw new Error("إذن الميكروفون مرفوض. اسمح لرُتِّل بالميكروفون من إعدادات أندرويد ثم حاول مرة أخرى");
+    liveCall.localStream=await navigator.mediaDevices.getUserMedia({
+      audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  }catch(e){
+    var msg=(e&&e.name)?micErrorMessage(e):netErr(e);
+    cleanupLiveCall(); renderLiveCallBar();
+    throw new Error(msg);
+  }
+  if(!liveCall)return; /* أُنهيت أثناء فتح الميكروفون */
+  liveCall.phase="joining"; renderLiveCallBar();
+  try{
+    createLivePeer();
+    await connectLiveSignal();
+  }catch(e){
+    cleanupLiveCall(); renderLiveCallBar();
+    throw e;
+  }
+  if(!liveCall)return;
+  liveCall.phase="waiting"; renderLiveCallBar();
+  /* hello متكرر حتى يتصل الصوت: يلتقط الطرف الذي ينضم لاحقًا دون حضور/presence */
+  var sayHello=function(){
+    if(liveCall&&liveCall.phase!=="connected"&&liveCall.phase!=="ended")
+      liveSendSignal({kind:"hello",from:liveCall.role});
+  };
+  sayHello();
+  liveCall.helloTimer=setInterval(sayHello,3000);
+  liveCall.clockTimer=setInterval(function(){
+    var el=document.getElementById("liveCallTimer");
+    if(el)el.textContent=fmtDuration(liveCallElapsed());
+  },1000);
+  if(liveCall.role==="student")armLiveWaitTimeout();
+}
+function liveWardLabel(w){
+  var p=planOf(w);
+  return (PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to);
+}
+function liveSchemaHint(e){
+  var m=(e&&e.message)||"";
+  if(/start_live_session|join_live_session|live_sessions|schema cache|Could not find/i.test(m))
+    return "الجلسة المباشرة تحتاج تنفيذ قسم live_sessions في مخطط قاعدة البيانات أولًا";
+  return netErr(e);
+}
+/* الطالب يبدأ: إنشاء جلسة + إشعار المعلم + فتح شاشة التسميع المباشر */
+window.startLiveSession=async function(wardId){
+  if(liveCall&&liveCall.wardId===wardId){ renderReal("livecall"); return; }
+  if(liveCall){ toast("توجد جلسة مباشرة جارية أصلًا، أنهِها أولًا"); return; }
+  var w=wardById(wardId); if(!w)return;
+  loading(true);
+  var row;
+  try{
+    var rows=await rpc("start_live_session",{p_ward_id:wardId});
+    row=Array.isArray(rows)?rows[0]:rows;
+    if(!row||!row.room_token)throw new Error("تعذر إنشاء الجلسة المباشرة");
+  }catch(e){ loading(false); toast(liveSchemaHint(e)); return; }
+  loading(false);
+  cache.liveSessions=(cache.liveSessions||[]).filter(function(s){return s.id!==row.id;});
+  cache.liveSessions.push(row);
+  livePagesState={wardId:wardId,pages:[],loading:true,error:""};
+  renderReal("livecall");
+  loadLivePages(wardId);
+  try{
+    await startLiveEngine({sessionId:row.id,wardId:wardId,role:"student",
+      roomToken:row.room_token,peerName:row.teacher_name||"المعلم",wardLabel:liveWardLabel(w)});
+    toast("بدأت الجلسة المباشرة، وصل إشعار إلى معلمك");
+  }catch(e){
+    toast(netErr(e));
+    rpc("end_live_session",{p_session_id:row.id}).catch(function(){});
+    renderReal("home");
+  }
+};
+/* المعلم/المدير ينضم: يبقى في جلسة التسميع ويضغط الكلمات أثناء المكالمة */
+window.joinLiveSession=async function(wardId){
+  if(liveCall){
+    if(liveCall.wardId===wardId){ openSession(wardId); return; }
+    toast("توجد جلسة مباشرة جارية أصلًا، أنهِها أولًا"); return;
+  }
+  var w=wardById(wardId); if(!w)return;
+  loading(true);
+  var row;
+  try{
+    var rows=await rpc("join_live_session",{p_ward_id:wardId});
+    row=Array.isArray(rows)?rows[0]:rows;
+    if(!row||!row.room_token)throw new Error("لا توجد جلسة مباشرة منتظرة لهذا الورد");
+  }catch(e){ loading(false); toast(liveSchemaHint(e)); return; }
+  loading(false);
+  cache.liveSessions=(cache.liveSessions||[]).filter(function(s){return s.id!==row.id;});
+  cache.liveSessions.push(row);
+  await openSession(wardId);
+  try{
+    await startLiveEngine({sessionId:row.id,wardId:wardId,role:"teacher",
+      roomToken:row.room_token,peerName:row.student_name||studentName(w.student_id),
+      wardLabel:liveWardLabel(w)});
+    toast("انضممت إلى الجلسة المباشرة، سمّع الطالب واستمع إليه");
+  }catch(e){
+    toast(netErr(e));
+  }
+};
+async function loadLivePages(wardId){
+  var w=wardById(wardId); if(!w)return;
+  var range=wardPageRange(w);
+  if(!range){ livePagesState={wardId:wardId,pages:[],loading:false,
+    error:"نطاق صفحات هذا الورد غير صالح"}; 
+    if(window.__rattelPage==="livecall")renderReal("livecall",true); return; }
+  var wanted=[]; for(var p=range.from;p<=range.to;p++)wanted.push(p);
+  var results=await Promise.all(wanted.map(async function(pg){
+    try{ return await loadPageData(pg); }catch(e){ return null; }
+  }));
+  if(livePagesState.wardId!==wardId)return;
+  livePagesState.pages=results.filter(Boolean);
+  livePagesState.loading=false;
+  livePagesState.error=livePagesState.pages.length?"":"تعذر فتح صفحات الورد من داخل التطبيق";
+  if(window.__rattelPage==="livecall")renderReal("livecall",true);
+}
+/* شاشة الطالب أثناء التسميع المباشر: صفحات ورده أمامه والمكالمة أعلى الشاشة */
+function liveCallPage(){
+  var w=liveCall?wardById(liveCall.wardId):wardById(livePagesState.wardId);
+  if(!w)return header("جلسة مباشرة","")+emptyBox("لا جلسة مباشرة جارية الآن.",
+    '<button class="btn" onclick="realGo(\'home\')">عودة للرئيسية</button>');
+  var pages=(livePagesState.pages||[]).map(function(pg){
+    return renderMushafData(pg,{errors:wardErrors(w.id)});
+  }).join("");
+  return header("جلسة تسميع مباشرة",liveWardLabel(w))+
+    '<div style="height:64px"></div>'+
+    '<div class="card"><h3 style="color:var(--petrol)">سمّع وردك الآن</h3>'+
+    '<p style="line-height:1.9;margin:8px 0">معلمك يسمعك مباشرة وأنت تسمعه. صفحات وردك أمامك، '+
+    'ويمكنك كتم صوتك أو إنهاء الجلسة من الشريط أعلى الشاشة.</p></div>'+
+    (livePagesState.loading?emptyBox("جارٍ فتح صفحات الورد من داخل التطبيق…")
+      :livePagesState.error?emptyBox(livePagesState.error):pages);
+}
+/* قسم الجلسات المباشرة المنتظرة في لوحة المعلم */
+function liveSessionsSection(){
+  if(!profile||profile.role==="student")return "";
+  var waiting=(cache.liveSessions||[]).filter(function(s){return s.status==="waiting";});
+  if(!waiting.length)return "";
+  var body=waiting.map(function(s){
+    var w=wardById(s.ward_id);
+    var label=w?liveWardLabel(w):"ورد";
+    return '<div class="card" style="border:1.5px solid #e0a11c"><div class="audio-item-head">'+
+      '<span class="avatar">'+esc((studentName(s.student_id)||"ط").charAt(0))+'</span>'+
+      '<span class="pinfo"><b>'+esc(studentName(s.student_id))+' يسمّع مباشرة الآن</b><small>'+
+      esc(label)+' · بدأ '+esc(fmtDateTime(s.created_at))+'</small></span>'+
+      '<span class="pill due">مباشر</span></div>'+
+      '<button class="btn" onclick="joinLiveSession(\''+s.ward_id+'\')">انضم للجلسة المباشرة</button></div>';
+  }).join("");
+  return '<div class="sec"><h2>جلسات مباشرة منتظرة</h2><span>'+ar(waiting.length)+'</span></div>'+
+    '<div style="display:flex;flex-direction:column;gap:11px">'+body+'</div>';
+}
+/* زر انضمام/حالة داخل جلسة تسميع المعلم */
+function sessionLiveHtml(w){
+  if(liveCall&&liveCall.wardId===w.id)
+    return '<div style="height:64px"></div>';
+  var s=liveSessionForWard(w.id);
+  if(s&&s.status==="waiting"&&profile&&profile.role!=="student")
+    return '<div class="card" style="border:1.5px solid #e0a11c"><h3 style="color:var(--petrol)">الطالب في جلسة مباشرة الآن</h3>'+
+      '<p style="line-height:1.9;margin:8px 0">ينتظرك لتسمع تسميعه لحظيًا، وستبقى صفحات الورد أمامك لتضغط الكلمات الخطأ أثناء المكالمة.</p>'+
+      '<button class="btn" onclick="joinLiveSession(\''+w.id+'\')">انضم للجلسة المباشرة</button></div>';
+  return "";
+}
+/* إنهاء عند إغلاق التطبيق/الصفحة حتى لا تبقى جلسة معلقة */
+window.addEventListener("pagehide",function(){
+  if(liveCall)liveSendSignal({kind:"bye",from:liveCall.role});
+});
+/* خطاف تشخيص/اختبار: تشغيل المحرك مباشرة دون قاعدة البيانات */
+window.__rattelLiveTest={start:startLiveEngine,end:function(){endLiveCall(true);},
+  state:function(){return liveCall?{phase:liveCall.phase,role:liveCall.role,
+    connected:!!liveCall.connectedAt,
+    ice:liveCall.pc?liveCall.pc.iceConnectionState:null,
+    conn:liveCall.pc?liveCall.pc.connectionState:null,
+    localCands:liveCall.pc&&liveCall.pc.localDescription?
+      (liveCall.pc.localDescription.sdp.match(/a=candidate:[^\r\n]+/g)||[]):[],
+    remoteCands:liveCall.pc&&liveCall.pc.remoteDescription?
+      (liveCall.pc.remoteDescription.sdp.match(/a=candidate:[^\r\n]+/g)||[]):[]}:null;}};
+
 /* ===== real shell ===== */
 var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["report","تقاريري"],["settings","الإعدادات"]];
 var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"],["mushaf","المصحف"],["rewards","المكافآت"],["settings","الإعدادات"]];
@@ -2594,6 +3117,7 @@ function renderReal(page,keepScroll){
   else if(page==="about")html=aboutPage();
   else if(page==="rewards")html=rewardsPage();
   else if(page==="session")html=sessionPage();
+  else if(page==="livecall")html=liveCallPage();
   else if(page==="mutashabihat")html=mutashabihatPage();
   else if(page==="admin")html=adminPage();
   else if(page==="student")html=studentDetailPage();
