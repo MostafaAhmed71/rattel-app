@@ -91,7 +91,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 7;
+var APP_VERSION_CODE = 8;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -269,6 +269,22 @@ function planProgress(plan){
   return {total:ws.length,done:done,pct:ws.length?Math.round(done*100/ws.length):0,
     current:ws.filter(function(w){return w.status!=="approved";})[0]||null};
 }
+var CARD_ICONS={
+ basic_review:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+ new_memorization:'<path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/>',
+ far_review:'<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
+ check:'<path d="M20 6L9 17l-5-5"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5 6.5-5s5.7 1.5 6.5 5M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.3c1.6.7 2.6 2.2 3 4.7"/>',
+ alert:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18.5v.5"/>',
+ target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+ book:'<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zm0 0v14"/>'};
+function cardIcon(kind,cls){
+  return '<span class="cardic '+(cls||"")+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+(CARD_ICONS[kind]||CARD_ICONS.book)+'</svg></span>';
+}
+function statCard(value,label,hot,icon){
+  return '<div class="stat'+(hot?" hot":"")+'">'+cardIcon(icon,hot?"gold":"")+'<b>'+ar(value)+'</b><small>'+esc(label)+'</small></div>';
+}
 function pillFor(status){
   var cls=status==="approved"?"ok":(status==="locked"?"lock":"due");
   return '<span class="pill '+cls+'">'+esc(STATUS_NAMES[status]||status)+'</span>';
@@ -277,11 +293,13 @@ function planRowReal(plan){
   var pr=planProgress(plan);
   var sub=pr.total?("أنجزت "+ar(pr.done)+" من "+ar(pr.total)+" وردًا · الصفحات "+ar(plan.page_from)+"–"+ar(plan.page_to))
                  :("الصفحات "+ar(plan.page_from)+"–"+ar(plan.page_to));
-  return '<button class="plan" onclick="realGo(\'plans\');realPlanTab(\''+plan.type+'\')">'+
-    '<span class="ringwrap">'+ring(pr.pct,plan.type==="basic_review"?"#0b4a4e":"#e0a11c")+'</span>'+
+  return '<button class="plan plan-'+plan.type+'" onclick="realGo(\'plans\');realPlanTab(\''+plan.type+'\')">'+
+    cardIcon(plan.type,plan.type==="basic_review"?"":"gold")+
     '<span class="pinfo"><b>'+esc(PLAN_NAMES[plan.type]||plan.type)+'</b><small>'+sub+'</small>'+
-    '<span class="bar"><i style="width:'+pr.pct+'%"></i></span></span>'+
-    (pr.current?pillFor(pr.current.status):'<span class="pill ok">مكتملة</span>')+'</button>';
+    '<span class="bar"><i style="width:'+pr.pct+'%"></i></span>'+
+    '<span class="planfoot">'+(pr.current?pillFor(pr.current.status):'<span class="pill ok">مكتملة</span>')+
+    '<span class="planpct">'+ar(pr.pct)+'٪ منجز</span></span></span>'+
+    '<span class="ringwrap">'+ring(pr.pct,plan.type==="basic_review"?"#0b4a4e":"#e0a11c")+'</span></button>';
 }
 function header(title,sub){
   var initial=(profile.name||"ر").trim().charAt(0)||"ر";
@@ -295,7 +313,10 @@ function header(title,sub){
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg></button>'+
     '<div class="avatar">'+esc(initial)+'</div></div></div>';
 }
-function emptyBox(text){ return '<div class="card" style="text-align:center;color:var(--muted);line-height:1.9">'+esc(text)+'</div>'; }
+function emptyBox(text,action){
+  return '<div class="card emptybox">'+cardIcon("book","big")+
+    '<p>'+esc(text)+'</p>'+(action||"")+'</div>';
+}
 function notifList(){
   if(!cache.notifications.length) return emptyBox("لا إشعارات بعد.");
   return cache.notifications.map(function(n){
@@ -441,9 +462,9 @@ function studentReport(){
     '<div class="ringwrap" style="width:104px;height:104px">'+ring(pct,"#0b4a4e",104)+'</div>'+
     '<div class="pinfo"><b style="font-size:19px">تقدمك الكلي</b><small>'+
     ar(done)+" وردًا معتمدًا من "+ar(total)+"</small></div></div>"+
-    '<div class="stats"><div class="stat"><b>'+ar(done)+'</b><small>ورد معتمد</small></div>'+
-    '<div class="stat hot"><b>'+ar(cache.wards.filter(function(w){return w.status==="requested";}).length)+'</b><small>بانتظار المعلم</small></div>'+
-    '<div class="stat"><b>'+ar(cache.plans.length)+'</b><small>خطة نشطة</small></div></div>'+
+    '<div class="stats">'+statCard(done,"ورد معتمد",false,"check")+
+    statCard(cache.wards.filter(function(w){return w.status==="requested";}).length,"بانتظار المعلم",true,"clock")+
+    statCard(cache.plans.length,"خطة نشطة",false,"target")+'</div>'+
     (cache.plans.length?'<div style="display:flex;flex-direction:column;gap:11px">'+cache.plans.map(planRowReal).join("")+'</div>'
                        :emptyBox("لا خطط بعد، فلا تقرير بعد."))+
     reportExtra();
@@ -495,9 +516,9 @@ function teacherDash(){
   }).join(""):emptyBox("لا طلبات تسميع منتظرة الآن.");
   return header("أهلًا، "+(profile.name||"أستاذ"),
       (profile.role==="admin"?"لوحة المدير":"لوحة المعلم")+" · بيانات حقيقية")+
-    '<div class="stats"><div class="stat hot"><b>'+ar(req.length)+'</b><small>بانتظار التسميع</small></div>'+
-    '<div class="stat"><b>'+ar(cache.students.filter(function(s){return s.role==="student";}).length)+'</b><small>طالب</small></div>'+
-    '<div class="stat hot"><b>'+ar(late.length)+'</b><small>ورد متأخر</small></div></div>'+
+    '<div class="stats">'+statCard(req.length,"بانتظار التسميع",true,"clock")+
+    statCard(cache.students.filter(function(s){return s.role==="student";}).length,"طالب",false,"users")+
+    statCard(late.length,"ورد متأخر",true,"alert")+'</div>'+
     '<div class="sec"><h2>طلبات التسميع</h2><span onclick="realReload(\'dash\')" style="cursor:pointer">تحديث</span></div>'+
     '<div style="display:flex;flex-direction:column;gap:11px">'+list+'</div>'+
     '<div class="sec"><h2>الإشعارات</h2></div>'+
@@ -565,30 +586,149 @@ window.realCopyInvite=function(token){
     navigator.clipboard.writeText(token).then(function(){toast("نُسخ الرمز");},function(){toast(token);});
   }else toast(token);
 };
+/* ===== اختيار السور للخطة: الصفحات تُحسب من بيانات API المصحف =====
+   /v1/surah يعطي السور وعدد آياتها، و/v1/meta يعطي مرجع بداية كل صفحة
+   (سورة/آية)، فصفحة أي آية هي آخر صفحة يبدأ مرجعها عندها أو قبلها. */
+var pageRefs=null,planDataLoading=false,planDataError="";
+var PLAN_STEP={half_page:0.5,full_page:1,two_pages:2,quarter_juz:5};
+async function loadPlanSurahData(){
+  if((surahList&&pageRefs)||planDataLoading)return;
+  planDataLoading=true;planDataError="";
+  try{
+    await loadSurahs();
+    if(!surahList)throw new Error(surahListError||"تعذر جلب قائمة السور");
+    var m=await quranFetch("https://api.alquran.cloud/v1/meta","rattel_meta");
+    var refs=m&&m.data&&m.data.pages&&m.data.pages.references;
+    if(!Array.isArray(refs)||!refs.length)throw new Error("بيانات صفحات المصحف غير صالحة");
+    pageRefs=refs;
+  }catch(e){planDataError="تعذر جلب بيانات السور والصفحات من مصدر المصحف. تحقق من الاتصال ثم أعد المحاولة.";}
+  planDataLoading=false;
+  if(window.__rattelPage==="newplan")renderReal("newplan");
+}
+window.retryPlanSurahs=function(){planDataError="";loadPlanSurahData();renderReal("newplan");};
+function pageOfAyah(surah,ayah){
+  if(!pageRefs)return null;
+  var lo=0,hi=pageRefs.length-1,ans=0;
+  while(lo<=hi){
+    var mid=(lo+hi)>>1,r=pageRefs[mid];
+    if(r.surah<surah||(r.surah===surah&&r.ayah<=ayah)){ans=mid;lo=mid+1;}
+    else hi=mid-1;
+  }
+  return ans+1;
+}
+function surahPageRange(n){
+  var s=(surahList||[]).filter(function(x){return x.number===n;})[0];
+  if(!s||!pageRefs)return null;
+  return {from:pageOfAyah(n,1),to:pageOfAyah(n,s.numberOfAyahs)};
+}
+function planRange(fromSurah,toSurah){
+  var a=surahPageRange(fromSurah),b=surahPageRange(toSurah);
+  if(!a||!b)return null;
+  return {pageFrom:a.from,pageTo:b.to,pages:b.to-a.from+1};
+}
+function planPreviewHtml(fromSurah,toSurah,amount,days,startDate,direction,swapped){
+  var r=planRange(fromSurah,toSurah);
+  if(!r)return '<div class="plan-preview">اختر السورتين لعرض المعاينة.</div>';
+  var step=PLAN_STEP[amount]||1;
+  var wards=Math.floor((r.pages-1)/step)+1;
+  var endTxt="—";
+  if(days&&days.length&&startDate){
+    var d=new Date(startDate+"T12:00:00"),left=wards,guard=0;
+    while(left>0&&guard++<4000){
+      if(days.indexOf(d.getDay())>=0){left--;if(!left)break;}
+      d.setDate(d.getDate()+1);
+    }
+    endTxt=d.toISOString().slice(0,10);
+  }
+  var fromName=surahNameOf(fromSurah),toName=surahNameOf(toSurah);
+  var startName=direction==="descending"?toName:fromName;
+  return '<div class="plan-preview">'+
+    (swapped?'<div class="preview-warn">بدّلنا الترتيب تلقائيًا لأن سورة النهاية كانت قبل سورة البداية.</div>':"")+
+    '<div class="preview-range">'+esc(fromName)+' ← '+esc(toName)+'</div>'+
+    '<div class="preview-grid">'+
+    '<div><b>'+ar(r.pageFrom)+' – '+ar(r.pageTo)+'</b><small>صفحات المصحف</small></div>'+
+    '<div><b>'+ar(r.pages)+'</b><small>صفحة</small></div>'+
+    '<div><b>'+ar(wards)+'</b><small>وردًا متوقعًا</small></div>'+
+    '<div><b>'+esc(endTxt)+'</b><small>الانتهاء التقريبي</small></div></div>'+
+    '<div class="preview-note">يبدأ التنفيذ من '+esc(startName)+' ('+(direction==="descending"?"تنازلي":"تصاعدي")+') بمقدار '+
+    esc(AMOUNT_NAMES[amount]||"")+' في الورد.</div></div>';
+}
+function surahOptions(selected,query){
+  var q=String(query||"").trim();
+  return (surahList||[]).filter(function(s){
+    return !q||s.name.indexOf(q)>=0||String(s.number)===q;
+  }).map(function(s){
+    var r=surahPageRange(s.number);
+    return '<option value="'+s.number+'"'+(s.number===selected?" selected":"")+'>'+
+      ar(s.number)+' · '+esc(s.name)+(r?' · ص '+ar(r.from)+'–'+ar(r.to):"")+'</option>';
+  }).join("");
+}
+window.filterPlanSurahs=function(which,q){
+  var sel=document.getElementById(which==="from"?"planSurahFrom":"planSurahTo");
+  if(!sel)return;
+  var cur=+sel.value;
+  sel.innerHTML=surahOptions(cur,q);
+  if(!sel.options.length)sel.innerHTML='<option value="'+cur+'">لا سورة بهذا الاسم</option>';
+  else if(!Array.prototype.some.call(sel.options,function(o){return +o.value===cur;}))sel.selectedIndex=0;
+  updatePlanPreview();
+};
+window.updatePlanPreview=function(){
+  var fromEl=document.getElementById("planSurahFrom"),toEl=document.getElementById("planSurahTo");
+  var box=document.getElementById("planPreview");
+  if(!fromEl||!toEl||!box)return;
+  var from=+fromEl.value,to=+toEl.value,swapped=false;
+  if(from>to){
+    var t=from;from=to;to=t;swapped=true;
+    fromEl.innerHTML=surahOptions(from);fromEl.value=from;
+    toEl.innerHTML=surahOptions(to);toEl.value=to;
+    var sf=document.getElementById("planSurahFromSearch"),st=document.getElementById("planSurahToSearch");
+    if(sf)sf.value="";if(st)st.value="";
+  }
+  var days=Array.prototype.slice.call(document.querySelectorAll(".planDay:checked"))
+    .map(function(c){return +c.value;});
+  box.innerHTML=planPreviewHtml(from,to,
+    document.getElementById("planAmount").value,days,
+    document.getElementById("planStart").value,
+    document.getElementById("planDir").value,swapped);
+};
 function teacherPlanForm(){
   var students=cache.students.filter(function(s){return s.role==="student";});
   if(!students.length)
     return header("إنشاء خطة","")+
-      emptyBox("لا طلاب بعد. أنشئ رمز دعوة من صفحة الطلاب، وبعد انضمام الطالب أنشئ خطته هنا.");
+      emptyBox("لا طلاب بعد. أنشئ رمز دعوة من صفحة الطلاب، وبعد انضمام الطالب أنشئ خطته هنا.",
+        '<button class="btn petrol" onclick="realGo(\'students\')">الذهاب إلى الطلاب والدعوات</button>');
+  if(!surahList||!pageRefs){
+    if(!planDataLoading&&!planDataError)loadPlanSurahData();
+    return header("إنشاء خطة","اختيار النطاق بالسور من بيانات المصحف")+
+      (planDataError
+        ? emptyBox(planDataError,'<button class="btn" onclick="retryPlanSurahs()">إعادة المحاولة</button>')
+        : emptyBox("جارٍ جلب قائمة السور وصفحاتها من مصدر المصحف…"));
+  }
   var opts=students.map(function(s){return '<option value="'+s.id+'">'+esc(s.name||"طالب")+'</option>';}).join("");
   var days=DAY_NAMES.map(function(d,i){
-    return '<label class="daychip"><input type="checkbox" class="planDay" value="'+i+'" checked> '+d+'</label>';
+    return '<label class="daychip"><input type="checkbox" class="planDay" value="'+i+'" checked onchange="updatePlanPreview()"> '+d+'</label>';
   }).join("");
-  return header("إنشاء خطة","تُولَّد الأوراد تلقائيًا وأولها جاهز والباقي مقفول")+
-    '<div class="card form">'+
+  var defFrom=67,defTo=surahList.length;
+  return header("إنشاء خطة","اختر من سورة إلى سورة وتُولَّد الأوراد تلقائيًا")+
+    '<div class="card form plan-form">'+
     '<label>الطالب<select id="planStudent">'+opts+'</select></label>'+
     '<label>نوع الخطة<select id="planType">'+
       '<option value="basic_review">مراجعة أساسية</option>'+
       '<option value="new_memorization">حفظ جديد</option>'+
       '<option value="far_review">مراجعة بعيدة</option></select></label>'+
-    '<div class="row2"><label>من صفحة<input id="planFrom" type="number" min="1" max="604" value="562"></label>'+
-    '<label>إلى صفحة<input id="planTo" type="number" min="1" max="604" value="604"></label></div>'+
-    '<label>المقدار في الورد<select id="planAmount">'+
+    '<div class="surah-pick"><div class="surah-pick-title">'+cardIcon("book")+'<span>نطاق الخطة بالسور</span></div>'+
+    '<div class="row2">'+
+    '<label>من سورة<input id="planSurahFromSearch" class="surah-search" type="search" placeholder="ابحث باسم السورة" oninput="filterPlanSurahs(\'from\',this.value)">'+
+    '<select id="planSurahFrom" onchange="updatePlanPreview()">'+surahOptions(defFrom)+'</select></label>'+
+    '<label>إلى سورة<input id="planSurahToSearch" class="surah-search" type="search" placeholder="ابحث باسم السورة" oninput="filterPlanSurahs(\'to\',this.value)">'+
+    '<select id="planSurahTo" onchange="updatePlanPreview()">'+surahOptions(defTo)+'</select></label></div>'+
+    '<div id="planPreview">'+planPreviewHtml(defFrom,defTo,"full_page",[0,1,2,3,4,5,6],todayRiyadh(),"ascending",false)+'</div></div>'+
+    '<label>المقدار في الورد<select id="planAmount" onchange="updatePlanPreview()">'+
       '<option value="half_page">نصف وجه</option><option value="full_page" selected>وجه كامل</option>'+
       '<option value="two_pages">وجهان</option><option value="quarter_juz">ربع جزء</option></select></label>'+
-    '<label>الاتجاه<select id="planDir"><option value="ascending">تصاعدي</option>'+
-      '<option value="descending">تنازلي</option></select></label>'+
-    '<label>تاريخ البداية<input id="planStart" type="date" value="'+todayRiyadh()+'"></label>'+
+    '<label>الاتجاه<select id="planDir" onchange="updatePlanPreview()"><option value="ascending">تصاعدي — من أول النطاق</option>'+
+      '<option value="descending">تنازلي — من آخر النطاق</option></select></label>'+
+    '<label>تاريخ البداية<input id="planStart" type="date" value="'+todayRiyadh()+'" onchange="updatePlanPreview()"></label>'+
     '<div><b style="font-size:14px">أيام التنفيذ</b><div class="daychips">'+days+'</div></div>'+
     '<button class="btn" onclick="realCreatePlan()">إنشاء الخطة وتوليد الأوراد</button></div>';
 }
@@ -596,20 +736,30 @@ window.realCreatePlan=async function(){
   var days=Array.prototype.slice.call(document.querySelectorAll(".planDay:checked"))
     .map(function(c){return +c.value;});
   if(!days.length){ toast("اختر يوم تنفيذ واحدًا على الأقل"); return; }
-  var from=+document.getElementById("planFrom").value,
-      to=+document.getElementById("planTo").value;
-  if(!(from>=1&&from<=604&&to>=1&&to<=604)){ toast("الصفحات بين ١ و٦٠٤"); return; }
+  var fromSurah=+document.getElementById("planSurahFrom").value,
+      toSurah=+document.getElementById("planSurahTo").value;
+  if(fromSurah>toSurah){ var t=fromSurah;fromSurah=toSurah;toSurah=t; }
+  var r=planRange(fromSurah,toSurah);
+  if(!r){ toast("تعذر حساب صفحات السور المختارة، أعد المحاولة"); return; }
+  var args={
+    p_student_id:document.getElementById("planStudent").value,
+    p_type:document.getElementById("planType").value,
+    p_page_from:r.pageFrom,p_page_to:r.pageTo,
+    p_amount:document.getElementById("planAmount").value,
+    p_days:days,
+    p_direction:document.getElementById("planDir").value,
+    p_starts_on:document.getElementById("planStart").value||todayRiyadh(),
+    p_surah_from:fromSurah,p_surah_to:toSurah
+  };
   loading(true);
   try{
-    await rpc("create_plan_with_wards",{
-      p_student_id:document.getElementById("planStudent").value,
-      p_type:document.getElementById("planType").value,
-      p_page_from:from,p_page_to:to,
-      p_amount:document.getElementById("planAmount").value,
-      p_days:days,
-      p_direction:document.getElementById("planDir").value,
-      p_starts_on:document.getElementById("planStart").value||todayRiyadh()
-    });
+    try{ await rpc("create_plan_with_wards",args); }
+    catch(e1){
+      /* قاعدة بيانات أقدم لا تعرف معلمتي السور: أعد المحاولة بالصفحات فقط */
+      if(!/p_surah|function|schema cache/i.test(e1.message||""))throw e1;
+      var plain=Object.assign({},args);delete plain.p_surah_from;delete plain.p_surah_to;
+      await rpc("create_plan_with_wards",plain);
+    }
     toast("أُنشئت الخطة ووُلّدت أورادها");
     await loadRealData(); renderReal("students");
   }catch(e){ toast(netErr(e)); }
@@ -1070,9 +1220,9 @@ function studentDetailPage(){
     '<span class="pinfo"><b style="font-size:19px">'+esc(s.name||"بدون اسم")+'</b><small>المعلم: '+
     esc(teacherName(s.teacher_id))+' · '+(s.is_active===false?"الحساب موقوف":"الحساب مفعّل")+'</small></span></div>'+
     assignTeacherSelect(s)+'</div>'+
-    '<div class="stats"><div class="stat"><b>'+ar(done)+'</b><small>ورد معتمد</small></div>'+
-    '<div class="stat hot"><b>'+ar(remaining)+'</b><small>ورد متبقٍ</small></div>'+
-    '<div class="stat hot"><b>'+ar(openErr)+'</b><small>خطأ مفتوح</small></div></div>'+
+    '<div class="stats">'+statCard(done,"ورد معتمد",false,"check")+
+    statCard(remaining,"ورد متبقٍ",true,"clock")+
+    statCard(openErr,"خطأ مفتوح",true,"alert")+'</div>'+
     '<div class="sec"><h2>الخطط الثلاث</h2></div>'+
     '<div style="display:flex;flex-direction:column;gap:11px">'+planRows+'</div>'+
     '<div class="sec"><h2>آخر الأوراد</h2></div>'+
