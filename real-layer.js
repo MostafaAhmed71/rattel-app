@@ -109,7 +109,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 15;
+var APP_VERSION_CODE = 16;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -229,6 +229,7 @@ window.doClaim=async function(){
 };
 window.doLogout=async function(){
   if(liveCall)endLiveCall(true);
+  cleanupSelfReview();
   loading(true);
   try{ await sbFetch("/auth/v1/logout",{method:"POST",body:{}}); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
@@ -532,7 +533,7 @@ function announceNewNotifications(list){
 function livePageBusy(){
   var page=window.__rattelPage||"";
   /* لا إعادة رسم أثناء نموذج أو جلسة تسميع أو مصحف يقرأ/يستمع أو أذكار أو إعدادات */
-  if(["newplan","planedit","session","mushaf","adhkar","livecall"].indexOf(page)>=0)return true;
+  if(["newplan","planedit","session","mushaf","adhkar","livecall","selfreview"].indexOf(page)>=0)return true;
   if(page==="rewards"&&profile&&profile.role!=="student")return true; /* نموذج إنشاء مكافأة */
   try{ if(typeof recorder!=="undefined"&&recorder&&
         (recorder.state==="recording"||recorder.state==="paused"))return true; }catch(e){}
@@ -719,6 +720,8 @@ function studentHome(){
       '<button class="btn petrol" onclick="startLiveSession(\''+w.id+'\')">'+
       (liveSessionForWard(w.id)?"العودة للجلسة المباشرة":"ابدأ جلسة تسميع مباشرة")+'</button>'+
       '<div class="s" style="margin-top:8px">في الجلسة المباشرة تسمّع بصوتك ومعلمك يسمعك لحظيًا وتسمعه.</div>'+
+      '<button class="btn ghost" onclick="openSelfReview(\''+w.id+'\')">مراجعة ذاتية</button>'+
+      '<div class="s" style="margin-top:8px">راجع وحدك بعيدًا عن المعلم: مصحف فارغ ومايك، وتظهر الآية بعد ما تخلّصها.</div>'+
       '</div>';
   }
   var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
@@ -1307,12 +1310,19 @@ function renderMushafData(data,opts){
       if(w.type==="end"){
         var ayah=String(w.verse_key||"").split(":")[1]||"";
         var isRevealed=!!revealed[w.verse_key];
-        if(opts.blank&&!isRevealed)
+        if(opts.blank&&!isRevealed){
+          if(opts.onAyahEnd)
+            return '<span class="mend mblank-end mend-btn" data-vk="'+esc(w.verse_key||"")+
+              '" title="خلّصت الآية؟ اضغط لإظهارها" role="button" aria-label="إظهار هذه الآية"'+
+              ' onclick="'+opts.onAyahEnd+'(this)">&nbsp;</span>';
           return '<span class="mend mblank-end" aria-hidden="true" data-vk="'+
             esc(w.verse_key||"")+'">&nbsp;</span>';
+        }
         var endCls="mend"+(opts.onAyahEnd?" mend-btn":"")+(isRevealed?" mrevealed-end":"");
         var endTitle=opts.onAyahEnd
-          ? (isRevealed?"أُظهرت للطالب — اضغط لإخفائها":"اضغط لإظهار هذه الآية للطالب") : "";
+          ? (opts.selfReview
+              ? (isRevealed?"ظهرت — اضغط لإخفائها":"اضغط لإظهار هذه الآية")
+              : (isRevealed?"أُظهرت للطالب — اضغط لإخفائها":"اضغط لإظهار هذه الآية للطالب")) : "";
         var endTap=opts.onAyahEnd?(' onclick="'+opts.onAyahEnd+'(this)"'):"";
         return '<span class="'+endCls+'" data-vk="'+esc(w.verse_key||"")+'"'+
           (endTitle?' title="'+esc(endTitle)+'" role="button" aria-label="'+esc(endTitle)+'"':"")+
@@ -1334,11 +1344,15 @@ function renderMushafData(data,opts){
       var selected=sel&&sel.verse_key===w.verse_key&&sel.page===data.page&&
         w.position>=Math.min(sel.from,sel.to)&&w.position<=Math.max(sel.from,sel.to);
       var fresh=!!(err&&opts.freshErrorIds&&opts.freshErrorIds[err.id]);
+      var hardSelf=!!(opts.selfMarks&&opts.selfMarks[data.page+"|"+w.verse_key+"|"+w.position]);
       var cls="mword"+(err?" "+errStatusClass(err.status):"")+(selected?" msel":"")+
-        (opts.markRevealed&&isRevealedWord?" mrevealed":"")+(fresh?" mfresh":"");
+        (opts.markRevealed&&isRevealedWord?" mrevealed":"")+(fresh?" mfresh":"")+
+        (hardSelf?" mhard":"");
       var tap=opts.onWord?(' onclick="'+opts.onWord+'(this)"'):"";
       var wordHtml='<span class="'+cls+'" data-page="'+data.page+'" data-vk="'+esc(w.verse_key||"")+
-        '" data-pos="'+w.position+'" data-err="'+(err?err.id:"")+'"'+tap+'>'+esc(w.text)+'</span>';
+        '" data-pos="'+w.position+'" data-err="'+(err?err.id:"")+'"'+
+        (opts.selfReview?' title="'+(hardSelf?"صعبة عليّ — اضغط لإلغاء التعليم":"اضغط لتعليمها: صعبة عليّ")+'"':"")+
+        tap+'>'+esc(w.text)+'</span>';
       if(opts.errorBadges&&err){
         var range=errorWordRange(err);
         if(range&&w.position===range.from){
@@ -2250,7 +2264,10 @@ function planDetailPage(){
       '<span class="pinfo"><b>الصفحات '+ar(w.page_from)+' – '+ar(w.page_to)+'</b>'+
       '<small>الاستحقاق '+esc(w.due_on)+(we?' · '+ar(we)+' خطأ مسجل':"")+
       (w.request_note?'<br>ملاحظة الطلب: '+esc(w.request_note):"")+'</small></span>'+
-      pillFor(w.status)+'</div>';
+      pillFor(w.status)+
+      (profile.role==="student"&&["ready","requested","needs_repeat"].indexOf(w.status)>=0
+        ?'<button class="pill ok" onclick="openSelfReview(\''+w.id+'\')">مراجعة ذاتية</button>':"")+
+      '</div>';
   }).join(""):emptyBox("لا أوراد في هذه الخطة بعد.");
   var errRows=errs.length?errs.map(function(e){
     var st=e.status==="open"?"مفتوح":e.status==="corrected"?"مصحح بانتظار المعلم":"اعتُمد تصحيحه";
@@ -3425,6 +3442,468 @@ window.__rattelLiveTest={start:startLiveEngine,end:function(){endLiveCall(true);
     remoteCands:liveCall.pc&&liveCall.pc.remoteDescription?
       (liveCall.pc.remoteDescription.sdp.match(/a=candidate:[^\r\n]+/g)||[]):[]}:null;}};
 
+
+/* ===== مراجعة ذاتية: الطالب يسمّع لنفسه بعيدًا عن المعلم =====
+   نفس نظام الجلسة المباشرة: مصحف فارغ، والآية تظهر بعد ما يخلّصها،
+   ومايك يسجّل صوته محليًا في الجلسة فقط (لا يُرفع ولا يصل المعلم)،
+   وتعليم ذاتي للكلمات الصعبة يُحفظ على جهازه لكل ورد فقط. */
+var selfState=null,selfRecorder=null,selfChunks=[];
+function selfHardKey(wardId){
+  return "rattel_self_hard_"+((profile&&profile.id)||"me")+"_"+wardId;
+}
+function loadSelfHard(wardId){
+  try{
+    var list=JSON.parse(localStorage.getItem(selfHardKey(wardId))||"[]");
+    return Array.isArray(list)?list.filter(function(h){
+      return h&&h.verse_key&&h.position&&h.page; }):[];
+  }catch(e){ return []; }
+}
+function saveSelfHard(){
+  if(!selfState)return;
+  try{ localStorage.setItem(selfHardKey(selfState.wardId),
+    JSON.stringify(selfState.hard)); }catch(e){}
+}
+function selfMarksSet(){
+  var set={};
+  (selfState?selfState.hard:[]).forEach(function(h){
+    set[h.page+"|"+h.verse_key+"|"+h.position]=1; });
+  return set;
+}
+function selfElapsed(){
+  if(!selfState)return 0;
+  if(selfState.finished)return selfState.elapsed||0;
+  return selfState.startedAt?(Date.now()-selfState.startedAt)/1000:0;
+}
+function renderSelf(){
+  var audio=document.getElementById("selfAudio");
+  var at=audio?audio.currentTime:0, wasPlaying=audio&&!audio.paused&&!audio.ended;
+  renderReal("selfreview",true);
+  var fresh=document.getElementById("selfAudio");
+  if(fresh&&at>0){ try{ fresh.currentTime=at; }catch(e){}
+    if(wasPlaying)fresh.play().catch(function(){}); }
+  if(selfState&&selfState.rec.phase==="recording")startSelfRecVisuals();
+}
+window.openSelfReview=function(wardId){
+  var w=wardById(wardId); if(!w)return;
+  if(liveCall){ toast("أنهِ الجلسة المباشرة أولًا ثم ابدأ مراجعتك الذاتية"); return; }
+  if(["starting","recording","paused","uploading"].indexOf(recState.phase)>=0){
+    toast("أنهِ تسجيل التسميع الحالي أولًا"); return; }
+  cleanupSelfReview();
+  selfState={wardId:wardId,pages:[],loading:true,error:"",revealed:[],
+    hard:loadSelfHard(wardId),startedAt:Date.now(),finished:false,elapsed:0,
+    rec:{phase:"idle",blob:null,url:"",duration:0,elapsed:0,startedAt:0,
+      stream:null,audioCtx:null,analyser:null,raf:0,timer:0,error:"",
+      cancelling:false,stopResolve:null}};
+  buzz(12);
+  renderReal("selfreview");
+  loadSelfPages(wardId);
+};
+async function loadSelfPages(wardId){
+  var w=wardById(wardId); if(!w)return;
+  var range=wardPageRange(w);
+  if(!range){
+    if(selfState&&selfState.wardId===wardId){
+      selfState.loading=false;
+      selfState.error="نطاق صفحات هذا الورد غير صالح، راجع معلمك.";
+      if(window.__rattelPage==="selfreview")renderSelf();
+    }
+    return;
+  }
+  var wanted=[]; for(var p=range.from;p<=range.to;p++)wanted.push(p);
+  var results=await Promise.all(wanted.map(async function(pg){
+    try{ return await loadPageData(pg); }catch(e){ return null; }
+  }));
+  if(!selfState||selfState.wardId!==wardId)return;
+  selfState.pages=results.filter(Boolean);
+  selfState.loading=false;
+  selfState.error=selfState.pages.length?"":"تعذر فتح صفحات الورد من داخل التطبيق";
+  if(window.__rattelPage==="selfreview")renderSelf();
+}
+function selfOrder(){ return wardAyahOrder(selfState?selfState.pages:[]); }
+function scrollToSelfVerse(vk){
+  if(!vk)return;
+  requestAnimationFrame(function(){
+    var el=document.querySelector('#realPage .mword[data-vk="'+vk+'"]');
+    if(el&&el.scrollIntoView)el.scrollIntoView({behavior:"smooth",block:"center"});
+  });
+}
+window.selfRevealNext=function(){
+  if(!selfState)return;
+  var next=selfOrder().filter(function(vk){
+    return selfState.revealed.indexOf(vk)<0; })[0];
+  if(!next){ toast("كل آيات الورد ظاهرة الآن"); return; }
+  buzz(12); selfState.revealed=selfState.revealed.concat([next]);
+  renderSelf(); scrollToSelfVerse(next);
+};
+window.selfHideLast=function(){
+  if(!selfState||!selfState.revealed.length)return;
+  var order=selfOrder(),last=null;
+  order.forEach(function(vk){
+    if(selfState.revealed.indexOf(vk)>=0)last=vk; });
+  if(last){ buzz(10);
+    selfState.revealed=selfState.revealed.filter(function(vk){return vk!==last;});
+    renderSelf(); }
+};
+window.selfRevealAll=function(){
+  if(!selfState)return;
+  buzz(12); selfState.revealed=selfOrder(); renderSelf();
+};
+window.selfHideAll=function(){
+  if(!selfState)return;
+  buzz(10); selfState.revealed=[]; renderSelf();
+};
+window.selfAyahEndTap=function(el){
+  if(!selfState)return;
+  var vk=el.getAttribute("data-vk"); if(!vk)return;
+  buzz(12);
+  if(selfState.revealed.indexOf(vk)>=0){
+    selfState.revealed=selfState.revealed.filter(function(x){return x!==vk;});
+    renderSelf();
+  }else{
+    selfState.revealed=selfState.revealed.concat([vk]);
+    renderSelf(); scrollToSelfVerse(vk);
+  }
+};
+window.selfWordTap=function(el){
+  if(!selfState)return;
+  var vk=el.getAttribute("data-vk"),pos=+el.getAttribute("data-pos"),
+      page=+el.getAttribute("data-page");
+  if(!vk||!pos||!page)return;
+  if(selfState.revealed.indexOf(vk)<0)return; /* التعليم على المُظهَرة فقط */
+  var idx=-1;
+  selfState.hard.forEach(function(h,i){
+    if(h.page===page&&h.verse_key===vk&&h.position===pos)idx=i; });
+  buzz(10);
+  if(idx>=0){ selfState.hard.splice(idx,1); toast("أُلغي تعليم الكلمة"); }
+  else{
+    selfState.hard.push({page:page,verse_key:vk,position:pos,
+      text:el.textContent||""});
+    toast("عُلّمت: صعبة عليّ");
+  }
+  saveSelfHard(); renderSelf();
+};
+window.selfRemoveHard=function(page,vk,pos){
+  if(!selfState)return;
+  selfState.hard=selfState.hard.filter(function(h){
+    return !(h.page===page&&h.verse_key===vk&&h.position===pos); });
+  saveSelfHard(); renderSelf();
+};
+function selfHardListHtml(){
+  var hard=(selfState.hard||[]).slice();
+  var order=selfOrder();
+  hard.sort(function(a,b){
+    return a.page-b.page||order.indexOf(a.verse_key)-order.indexOf(b.verse_key)||
+      a.position-b.position; });
+  var body=hard.length?hard.map(function(h){
+    return '<div class="student"><span class="pinfo"><b>'+esc(h.text||"كلمة")+
+      '</b><small>'+esc(ayahLabel(h.verse_key))+' · صفحة '+ar(h.page)+
+      '</small></span><button class="pill" onclick="selfRemoveHard('+h.page+
+      ',\''+h.verse_key+'\','+h.position+')">إلغاء التعليم</button></div>';
+  }).join(""):emptyBox("لا كلمات صعبة معلّمة بعد. بعد إظهار آية، اضغط أي كلمة صعبت عليك لتعليمها.");
+  return '<div class="sec"><h2>كلماتي الصعبة</h2><span>'+ar(hard.length)+'</span></div>'+
+    '<p class="reader-note">تعليمك الذاتي محفوظ على جهازك لهذا الورد فقط، '+
+    'ولا يصل إلى المعلم ولا يؤثر في أخطائه أو اعتماد الإتقان.</p>'+
+    '<div style="display:flex;flex-direction:column;gap:9px;margin-top:9px">'+body+'</div>';
+}
+/* --- مايك المراجعة الذاتية: محلي في الجلسة فقط --- */
+function selfRecElapsedNow(){
+  var r=selfState.rec,base=r.elapsed||0;
+  if(r.phase==="recording"&&r.startedAt)
+    base+=(Date.now()-r.startedAt)/1000;
+  return base;
+}
+function stopSelfRecVisuals(){
+  if(!selfState)return;
+  var r=selfState.rec;
+  if(r.raf)cancelAnimationFrame(r.raf);
+  if(r.timer)clearInterval(r.timer);
+  r.raf=0; r.timer=0;
+}
+function cleanupSelfRecStream(){
+  if(!selfState)return;
+  stopSelfRecVisuals();
+  var r=selfState.rec;
+  if(r.stream)r.stream.getTracks().forEach(function(t){t.stop();});
+  r.stream=null; r.analyser=null;
+  if(r.audioCtx){ try{r.audioCtx.close();}catch(e){} r.audioCtx=null; }
+}
+function drawSelfWave(){
+  if(!selfState||selfState.rec.phase!=="recording")return;
+  var wave=document.getElementById("selfRecWave");
+  if(wave){
+    var bars=wave.children,levels=[],analyser=selfState.rec.analyser;
+    if(analyser){
+      var data=new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(data);
+      for(var i=0;i<bars.length;i++){
+        var idx=Math.floor(Math.pow(i/bars.length,1.35)*data.length*.72)+2;
+        levels.push(data[Math.min(data.length-1,idx)]/255);
+      }
+    }else{
+      var t=Date.now()/180;
+      for(var j=0;j<bars.length;j++)levels.push(.25+.55*Math.abs(Math.sin(t+j*.55)));
+    }
+    for(var k=0;k<bars.length;k++)
+      bars[k].style.height=(8+Math.pow(levels[k]||0,1.25)*66).toFixed(1)+"px";
+  }
+  selfState.rec.raf=requestAnimationFrame(drawSelfWave);
+}
+function startSelfRecVisuals(){
+  if(!selfState)return;
+  stopSelfRecVisuals();
+  selfState.rec.timer=setInterval(function(){
+    var el=document.getElementById("selfRecTimer");
+    if(el)el.textContent=fmtDuration(selfRecElapsedNow());
+    var clock=document.getElementById("selfElapsed");
+    if(clock)clock.textContent=fmtDuration(selfElapsed());
+  },250);
+  drawSelfWave();
+}
+window.startSelfRec=async function(){
+  if(!selfState)return;
+  var r=selfState.rec;
+  if(["starting","recording","paused"].indexOf(r.phase)>=0)return;
+  if(!navigator.mediaDevices||!window.MediaRecorder){
+    r.phase="error";
+    r.error="التسجيل الصوتي غير مدعوم على هذا الجهاز، ويمكنك إكمال المراجعة دون مايك.";
+    renderSelf(); return;
+  }
+  if(r.url){ try{URL.revokeObjectURL(r.url);}catch(e){} }
+  selfState.rec={phase:"starting",blob:null,url:"",duration:0,elapsed:0,
+    startedAt:0,stream:null,audioCtx:null,analyser:null,raf:0,timer:0,
+    error:"",cancelling:false,stopResolve:null};
+  r=selfState.rec; selfChunks=[];
+  renderSelf();
+  if(!(await ensureMicPermission())){
+    if(!selfState)return;
+    r.phase="error";
+    r.error="إذن الميكروفون مرفوض. اسمح لرُتِّل بالميكروفون من إعدادات أندرويد ثم حاول مرة أخرى، أو أكمل المراجعة دون مايك.";
+    renderSelf(); return;
+  }
+  try{
+    var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    if(!selfState){ stream.getTracks().forEach(function(t){t.stop();}); return; }
+    r.stream=stream;
+    try{
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(AC){
+        r.audioCtx=new AC();
+        var source=r.audioCtx.createMediaStreamSource(stream);
+        r.analyser=r.audioCtx.createAnalyser();
+        r.analyser.fftSize=256; r.analyser.smoothingTimeConstant=.72;
+        source.connect(r.analyser);
+        if(r.audioCtx.state==="suspended")r.audioCtx.resume();
+      }
+    }catch(e){ r.analyser=null; }
+    selfRecorder=new MediaRecorder(stream);
+    selfRecorder.ondataavailable=function(e){
+      if(e.data&&e.data.size)selfChunks.push(e.data); };
+    selfRecorder.onerror=function(){
+      cleanupSelfRecStream();
+      if(selfState){ r.phase="error";
+        r.error="حدث خطأ أثناء التسجيل، ويمكنك إكمال المراجعة دون مايك.";
+        if(window.__rattelPage==="selfreview")renderSelf(); }
+    };
+    selfRecorder.onstop=function(){
+      var wasCancel=r.cancelling;
+      var blob=new Blob(selfChunks,
+        {type:(selfRecorder&&selfRecorder.mimeType)||"audio/webm"});
+      cleanupSelfRecStream();
+      var resolve=r.stopResolve; r.stopResolve=null;
+      if(!selfState){ if(resolve)resolve(); return; }
+      if(wasCancel){
+        r.phase="idle"; r.blob=null; r.url=""; r.elapsed=0;
+      }else{
+        r.blob=blob; r.duration=r.elapsed; r.url=URL.createObjectURL(blob);
+        r.phase="preview";
+      }
+      if(window.__rattelPage==="selfreview")renderSelf();
+      if(resolve)resolve();
+    };
+    selfRecorder.start(250);
+    r.phase="recording"; r.startedAt=Date.now(); r.elapsed=0;
+    buzz(25); renderSelf(); startSelfRecVisuals();
+  }catch(e){
+    cleanupSelfRecStream();
+    if(selfState){ r.phase="error";
+      r.error=micErrorMessage(e)+" ويمكنك إكمال المراجعة دون مايك.";
+      renderSelf(); }
+  }
+};
+window.pauseSelfRec=function(){
+  if(!selfState||!selfRecorder||selfState.rec.phase!=="recording")return;
+  if(!selfRecorder.pause){
+    toast("الإيقاف المؤقت غير مدعوم على هذا الجهاز؛ أنهِ التسجيل أو احذفه");
+    return; }
+  var r=selfState.rec;
+  r.elapsed=selfRecElapsedNow(); r.startedAt=0;
+  selfRecorder.pause(); r.phase="paused";
+  stopSelfRecVisuals(); buzz(15); renderSelf();
+};
+window.resumeSelfRec=function(){
+  if(!selfState||!selfRecorder||selfState.rec.phase!=="paused")return;
+  selfRecorder.resume();
+  selfState.rec.phase="recording"; selfState.rec.startedAt=Date.now();
+  buzz(15); renderSelf(); startSelfRecVisuals();
+};
+function stopSelfRec(cancel){
+  return new Promise(function(resolve){
+    if(!selfState||!selfRecorder||
+       ["recording","paused"].indexOf(selfState.rec.phase)<0){
+      resolve(); return; }
+    var r=selfState.rec;
+    r.elapsed=selfRecElapsedNow(); r.startedAt=0; r.cancelling=!!cancel;
+    r.stopResolve=resolve; stopSelfRecVisuals();
+    try{ selfRecorder.stop(); }
+    catch(e){ cleanupSelfRecStream(); r.phase="idle"; r.stopResolve=null;
+      resolve(); }
+  });
+}
+window.finishSelfRec=function(){ buzz(20); stopSelfRec(false); };
+window.deleteSelfRec=async function(){
+  if(!selfState)return;
+  await stopSelfRec(true);
+  if(!selfState)return;
+  var r=selfState.rec;
+  if(r.url){ try{URL.revokeObjectURL(r.url);}catch(e){} }
+  r.phase="idle"; r.blob=null; r.url=""; r.duration=0; r.elapsed=0; r.error="";
+  toast("حُذف تسجيل المراجعة من جهازك");
+  renderSelf();
+};
+window.rerecordSelfRec=async function(){
+  await window.deleteSelfRec();
+  if(selfState)window.startSelfRec();
+};
+function selfRecCardHtml(){
+  var r=selfState.rec,body="";
+  if(r.phase==="starting"){
+    body='<div class="rec-main"><button class="mic-btn starting" disabled '+
+      'aria-label="جارٍ فتح الميكروفون">'+micIcon()+'</button>'+
+      '<p class="rec-hint"><b>جارٍ فتح الميكروفون…</b><br>اسمح بالإذن إن ظهر لك.</p></div>';
+  }else if(r.phase==="recording"||r.phase==="paused"){
+    body='<div class="rec-live'+(r.phase==="paused"?" paused":"")+'">'+
+      '<div class="rec-live-top"><div class="rec-live-label"><span class="rec-dot"></span>'+
+      (r.phase==="paused"?"التسجيل متوقف مؤقتًا":"جارٍ التسجيل الآن")+'</div>'+
+      '<div class="rec-timer" id="selfRecTimer">'+fmtDuration(selfRecElapsedNow())+'</div></div>'+
+      '<div class="rec-wave" id="selfRecWave" aria-hidden="true">'+recWaveBars()+'</div>'+
+      '<p style="margin:4px 0 0;color:#d7e8e6;line-height:1.8;position:relative;z-index:1">'+
+      "سمّع لنفسك الآن، وكل آية تخلّصها اضغط «خلّصت الآية — أظهرها».</p>"+
+      '<div class="rec-actions">'+
+      (r.phase==="paused"
+        ?'<button class="btn ghost" onclick="resumeSelfRec()">استئناف التسجيل</button>'
+        :'<button class="btn ghost" onclick="pauseSelfRec()">إيقاف مؤقت</button>')+
+      '<button class="btn" onclick="finishSelfRec()">إنهاء وسماع نفسي</button></div>'+
+      '<button class="rec-cancel" onclick="deleteSelfRec()">حذف هذا التسجيل</button></div>';
+  }else if(r.phase==="preview"&&r.url){
+    body='<div class="rec-preview"><b>اسمع نفسك</b>'+
+      '<small>المدة '+fmtDuration(r.duration)+
+      ' · هذا التسجيل على جهازك في هذه الجلسة فقط.</small>'+
+      '<audio id="selfAudio" controls preload="metadata" src="'+esc(r.url)+'"></audio>'+
+      '<div class="rec-send-actions">'+
+      '<button class="btn ghost" onclick="rerecordSelfRec()">إعادة التسجيل</button>'+
+      '<button class="btn ghost" style="color:#b3261e;border-color:rgba(179,38,30,.4)" '+
+      'onclick="deleteSelfRec()">حذف التسجيل</button></div></div>';
+  }else{
+    body=(r.error?'<div class="rec-error">'+esc(r.error)+'</div>':"")+
+      '<div class="rec-main"><button class="mic-btn" onclick="startSelfRec()" '+
+      'aria-label="بدء تسجيل المراجعة الذاتية">'+micIcon()+'</button>'+
+      '<p class="rec-hint"><b>اضغط الميكروفون وسمّع لنفسك</b><br>'+
+      'سيظهر مؤقّت وموجة صوت حية، وبعد الإنهاء تسمع نفسك.</p></div>';
+  }
+  return '<div class="card rec-card"><div class="rec-head">'+cardIcon("mic","gold")+
+    '<span class="pinfo"><h3>مايك المراجعة</h3><p>تسجيلك محلي في هذه الجلسة فقط: '+
+    'لا يُرفع ولا يصل إلى المعلم.</p></span></div>'+body+'</div>';
+}
+window.finishSelfReview=async function(){
+  if(!selfState)return;
+  if(["recording","paused"].indexOf(selfState.rec.phase)>=0)
+    await stopSelfRec(false);
+  if(!selfState)return;
+  selfState.elapsed=selfElapsed(); selfState.finished=true;
+  buzz([30,40,30]); renderSelf();
+  window.scrollTo({top:0,behavior:"smooth"});
+};
+window.restartSelfReview=function(){
+  if(!selfState)return;
+  selfState.revealed=[]; selfState.finished=false;
+  selfState.startedAt=Date.now(); selfState.elapsed=0;
+  buzz(12); renderSelf(); window.scrollTo({top:0,behavior:"smooth"});
+};
+function cleanupSelfReview(){
+  if(!selfState)return;
+  var r=selfState.rec;
+  if(selfRecorder&&["recording","paused"].indexOf(r.phase)>=0){
+    r.cancelling=true;
+    try{ selfRecorder.stop(); }catch(e){}
+  }
+  cleanupSelfRecStream();
+  if(r.url){ try{URL.revokeObjectURL(r.url);}catch(e){} }
+  selfRecorder=null; selfChunks=[]; selfState=null;
+}
+function selfReviewPage(){
+  var w=selfState?wardById(selfState.wardId):null;
+  if(!w)return header("مراجعة ذاتية","")+emptyBox("اختر وردًا جاهزًا من الرئيسية لبدء مراجعتك الذاتية.",
+    '<button class="btn" onclick="realGo(\'home\')">عودة للرئيسية</button>');
+  var order=selfOrder(),revealed=selfState.revealed;
+  var next=order.filter(function(vk){return revealed.indexOf(vk)<0;})[0];
+  var pct=order.length?Math.round(revealed.length*100/order.length):0;
+  var pages=(selfState.pages||[]).map(function(pg){
+    return renderMushafData(pg,{errors:[],blank:true,selfReview:true,
+      revealedAyahs:revealed,selfMarks:selfMarksSet(),
+      onWord:"selfWordTap",onAyahEnd:"selfAyahEndTap"});
+  }).join("");
+  var summary=selfState.finished
+    ?'<div class="card" style="border:1.5px solid #117076">'+
+      '<h3 style="color:var(--petrol)">ملخص مراجعتك</h3>'+
+      '<p style="line-height:2;margin:8px 0">أظهرت '+ar(revealed.length)+
+      ' من '+ar(order.length)+' آية · الوقت '+fmtDuration(selfState.elapsed)+
+      ' · كلمات صعبة معلّمة: '+ar(selfState.hard.length)+'</p>'+
+      '<button class="btn" onclick="restartSelfReview()">إعادة المراجعة من الأول</button>'+
+      '<button class="btn ghost" onclick="realGo(\'home\')">عودة للرئيسية</button></div>'
+    :"";
+  return header("مراجعة ذاتية",liveWardLabel(w))+
+    '<button class="btn ghost" style="margin-top:0" onclick="realGo(\'home\')">رجوع</button>'+
+    summary+
+    '<div class="card"><h3 style="color:var(--petrol)">سمّع لنفسك بعيدًا عن المعلم</h3>'+
+    '<p style="line-height:1.9;margin:8px 0">المصحف أمامك فارغ. سمّع من حفظك، '+
+    'وكل آية تخلّصها اضغط الزر الكبير أو علامة نهايتها فتظهر لك. '+
+    'بعد ظهور الآية اضغط أي كلمة صعبت عليك لتعليمها «صعبة عليّ».</p>'+
+    '<p style="line-height:1.9;margin:8px 0">أظهرت <b>'+ar(revealed.length)+
+    ' من '+ar(order.length)+' آية</b>'+
+    (next?' · التالية: '+esc(ayahLabel(next)):' · كل الآيات ظاهرة')+
+    ' · الوقت <b id="selfElapsed">'+fmtDuration(selfElapsed())+'</b></p>'+
+    '<span class="bar" style="display:block"><i style="width:'+pct+'%"></i></span></div>'+
+    selfRecCardHtml()+
+    '<div class="self-reveal"><button class="btn self-reveal-btn" '+
+    'onclick="selfRevealNext()"'+(next?"":" disabled")+'>خلّصت الآية — أظهرها</button></div>'+
+    '<div class="reader-bar" style="margin:10px 0">'+
+    '<button class="pill" onclick="selfHideLast()"'+(revealed.length?"":" disabled")+'>إخفاء الأخيرة</button>'+
+    '<button class="pill" onclick="selfRevealAll()"'+(next?"":" disabled")+'>إظهار الكل</button>'+
+    '<button class="pill" onclick="selfHideAll()"'+(revealed.length?"":" disabled")+'>إخفاء الكل</button>'+
+    '<button class="pill" onclick="readerFont(2)">تكبير الخط +</button>'+
+    '<button class="pill" onclick="readerFont(-2)">تصغير الخط −</button></div>'+
+    (selfState.loading?emptyBox("جارٍ فتح صفحات الورد من داخل التطبيق…")
+      :selfState.error?emptyBox(selfState.error):pages)+
+    selfHardListHtml()+
+    (selfState.finished?""
+      :'<button class="btn petrol" onclick="finishSelfReview()">إنهاء المراجعة وعرض الملخص</button>');
+}
+/* خطاف تشخيص/اختبار للمراجعة الذاتية دون قاعدة بيانات */
+window.__rattelSelfTest={
+  setWardPages:function(wardId,pages){
+    cache.wards=[{id:wardId,student_id:"student-test",plan_id:"plan-test",seq:1,
+      page_from:pages[0].page,page_to:pages[pages.length-1].page,status:"ready"}];
+    cache.plans=[{id:"plan-test",type:"new_memorization"}];
+    profile=profile||{id:"student-test",name:"طالب",role:"student"};
+    window.openSelfReview(wardId);
+    selfState.pages=pages; selfState.loading=false; renderSelf();
+  },
+  state:function(){return selfState?{revealed:selfState.revealed.slice(),
+    hard:selfState.hard.slice(),finished:selfState.finished,
+    recPhase:selfState.rec.phase,recError:selfState.rec.error,
+    order:selfOrder()}:null;}
+};
+
 /* ===== real shell ===== */
 var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["report","تقاريري"],["settings","الإعدادات"]];
 var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"],["mushaf","المصحف"],["rewards","المكافآت"],["settings","الإعدادات"]];
@@ -3442,6 +3921,7 @@ function renderReal(page,keepScroll){
   else if(page==="rewards")html=rewardsPage();
   else if(page==="session")html=sessionPage();
   else if(page==="livecall")html=liveCallPage();
+  else if(page==="selfreview")html=selfReviewPage();
   else if(page==="mutashabihat")html=mutashabihatPage();
   else if(page==="admin")html=adminPage();
   else if(page==="student")html=studentDetailPage();
@@ -3458,20 +3938,20 @@ function renderReal(page,keepScroll){
     '<div class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div>';
   var navEl=document.getElementById("realNav");
   navEl.innerHTML='<span class="nav-ind"></span>'+nav.map(function(n){
-    var navOn=page===n[0]||(page==="student"&&n[0]==="students")||
+    var navOn=page===n[0]||(page==="selfreview"&&n[0]==="home")||(page==="student"&&n[0]==="students")||
       ((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")));
     return '<button class="'+(navOn?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
   }).join("");
   requestAnimationFrame(function(){
     var ind=navEl.querySelector(".nav-ind");
-    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||(page==="student"&&n[0]==="students")||((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")))) activeIdx=i; });
+    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||(page==="selfreview"&&n[0]==="home")||(page==="student"&&n[0]==="students")||((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")))) activeIdx=i; });
     if(ind){ind.style.width="calc((100% - 14px - "+((nav.length-1)*2)+"px) / "+nav.length+")";
       ind.style.transform="translateX(calc("+((nav.length-1-activeIdx))+" * (100% + 2px)))";}
   });
   animateFx();
   window.scrollTo(0,savedScroll);
 }
-window.realGo=function(page){ if(realMode){ buzz(12); renderReal(page); liveRefresh(3000); } };
+window.realGo=function(page){ if(realMode){ buzz(12); if(window.__rattelPage==="selfreview"&&page!=="selfreview")cleanupSelfReview(); renderReal(page); liveRefresh(3000); } };
 
 /* ===== boot ===== */
 document.addEventListener("DOMContentLoaded",async function(){
