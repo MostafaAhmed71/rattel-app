@@ -586,3 +586,83 @@ GRANT EXECUTE ON FUNCTION public.approve_error_correction(UUID) TO authenticated
 --   INSERT INTO public.profiles (id, role, name)
 --   SELECT id, 'admin', 'مصطفى' FROM auth.users WHERE email = '<بريدك>';
 -- ===========================================================================
+
+-- ===========================================================================
+-- نسخة النشر: التسميع الصوتي المرسَل (Supabase Storage) + دوال مساعدة
+-- آمن لإعادة التشغيل. المسار: {student_id}/{ward_id}-{timestamp}.webm
+-- ===========================================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('recitations', 'recitations', FALSE)
+ON CONFLICT (id) DO UPDATE SET public = FALSE;
+
+-- الطالب يرفع ويقرأ ملفاته فقط (أول مجلد في المسار = معرفه)
+DROP POLICY IF EXISTS recitations_student_insert ON storage.objects;
+CREATE POLICY recitations_student_insert ON storage.objects FOR INSERT TO authenticated
+    WITH CHECK (bucket_id = 'recitations'
+                AND (storage.foldername(name))[1] = auth.uid()::TEXT);
+DROP POLICY IF EXISTS recitations_student_select ON storage.objects;
+CREATE POLICY recitations_student_select ON storage.objects FOR SELECT TO authenticated
+    USING (bucket_id = 'recitations'
+           AND ((storage.foldername(name))[1] = auth.uid()::TEXT
+                OR public.is_admin()
+                OR public.is_teacher_of(((storage.foldername(name))[1])::UUID)));
+DROP POLICY IF EXISTS recitations_student_update ON storage.objects;
+CREATE POLICY recitations_student_update ON storage.objects FOR UPDATE TO authenticated
+    USING (bucket_id = 'recitations'
+           AND (storage.foldername(name))[1] = auth.uid()::TEXT)
+    WITH CHECK (bucket_id = 'recitations'
+                AND (storage.foldername(name))[1] = auth.uid()::TEXT);
+DROP POLICY IF EXISTS recitations_student_delete ON storage.objects;
+CREATE POLICY recitations_student_delete ON storage.objects FOR DELETE TO authenticated
+    USING (bucket_id = 'recitations'
+           AND (storage.foldername(name))[1] = auth.uid()::TEXT);
+
+-- ربط التسجيل بالورد: الطالب صاحب الورد فقط، والمسار داخل مجلده.
+CREATE OR REPLACE FUNCTION public.set_ward_audio(p_ward_id UUID, p_path TEXT)
+RETURNS public.wards
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_ward public.wards%ROWTYPE; v_teacher UUID;
+BEGIN
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    IF v_ward.student_id <> auth.uid() THEN RAISE EXCEPTION 'هذا الورد ليس وردك'; END IF;
+    IF p_path NOT LIKE auth.uid()::TEXT || '/%' THEN
+        RAISE EXCEPTION 'مسار التسجيل غير صالح';
+    END IF;
+    UPDATE public.wards SET audio_path = p_path WHERE id = p_ward_id
+    RETURNING * INTO v_ward;
+    SELECT teacher_id INTO v_teacher FROM public.profiles WHERE id = v_ward.student_id;
+    IF v_teacher IS NOT NULL THEN
+        INSERT INTO public.notifications (user_id, type, title, ward_id)
+        VALUES (v_teacher, 'ward_requested', 'أرسل طالبك تسميعًا صوتيًا', p_ward_id);
+    END IF;
+    RETURN v_ward;
+END $$;
+
+-- مراجعة المتشابهات: الطالب يعلّم الخطأ مصححًا ويُبلَّغ معلمه.
+CREATE OR REPLACE FUNCTION public.mark_mutashabihat_reviewed(p_error_id UUID)
+RETURNS public.errors
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_err public.errors%ROWTYPE; v_teacher UUID;
+BEGIN
+    SELECT * INTO v_err FROM public.errors WHERE id = p_error_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الخطأ غير موجود'; END IF;
+    IF v_err.student_id <> auth.uid() THEN RAISE EXCEPTION 'هذا الخطأ ليس خطأك'; END IF;
+    IF v_err.category <> 'mutashabihat' THEN RAISE EXCEPTION 'هذا الخطأ ليس من المتشابهات'; END IF;
+    IF v_err.status = 'open' THEN
+        UPDATE public.errors SET status = 'corrected', corrected_at = now()
+         WHERE id = p_error_id RETURNING * INTO v_err;
+    END IF;
+    SELECT teacher_id INTO v_teacher FROM public.profiles WHERE id = v_err.student_id;
+    IF v_teacher IS NOT NULL THEN
+        INSERT INTO public.notifications (user_id, type, title, body, ward_id)
+        VALUES (v_teacher, 'error_corrected', 'راجع طالبك موضع متشابهات',
+                COALESCE(v_err.word_text, ''), v_err.ward_id);
+    END IF;
+    RETURN v_err;
+END $$;
+
+REVOKE ALL ON FUNCTION public.set_ward_audio(UUID, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.mark_mutashabihat_reviewed(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_ward_audio(UUID, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_mutashabihat_reviewed(UUID) TO authenticated;

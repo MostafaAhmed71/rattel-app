@@ -6,7 +6,7 @@ var SB_URL = (CFG.supabaseUrl || "").replace(/\/$/, "");
 var SB_KEY = CFG.supabaseAnonKey || "";
 var SESSION_KEY = "rattel_session_v1";
 var session = null, profile = null, realMode = false;
-var cache = { plans:[], wards:[], students:[], notifications:[], adhkar:null, profiles:[] };
+var cache = { plans:[], wards:[], students:[], notifications:[], adhkar:null, profiles:[], errors:[], rewards:[] };
 var planTab = "basic_review";
 var ADHKAR_REAL = [
   { key:"subhanallah", text:"سبحان الله وبحمده", target:100 },
@@ -177,8 +177,6 @@ window.enterReal=async function(){
     realMode=true;
     document.getElementById("splash").classList.remove("active");
     document.getElementById("splash").style.display="none";
-    document.getElementById("studentUI").style.display="none";
-    document.getElementById("teacherUI").style.display="none";
     document.getElementById("realUI").style.display="flex";
     await loadRealData();
     renderReal(profile.role==="student"?"home":"dash");
@@ -188,8 +186,10 @@ window.enterReal=async function(){
   loading(false);
 };
 async function loadRealData(){
-  cache={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[]};
+  cache={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[]};
   cache.notifications=await select("notifications","select=*&user_id=eq."+profile.id+"&order=created_at.desc&limit=30")||[];
+  try{cache.errors=await select("errors","select=*&order=created_at.desc&limit=300")||[];}catch(e){cache.errors=[];}
+  try{cache.rewards=await select("rewards","select=*&order=week_start.desc&limit=100")||[];}catch(e){cache.rewards=[];}
   if(profile.role==="student"){
     cache.plans=await select("plans","select=*&student_id=eq."+profile.id+"&status=eq.active&order=created_at")||[];
     cache.wards=await select("wards","select=*&student_id=eq."+profile.id+"&order=due_on.asc,seq.asc")||[];
@@ -241,8 +241,14 @@ function planRowReal(plan){
 }
 function header(title,sub){
   var initial=(profile.name||"ر").trim().charAt(0)||"ر";
+  var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
   return '<div class="top"><div><div class="hi">'+esc(title)+'</div><div class="date">'+esc(sub||"")+'</div></div>'+
-    '<div style="display:flex;gap:9px;align-items:center"><button class="exitbtn" onclick="doLogout()">خروج</button>'+
+    '<div style="display:flex;gap:9px;align-items:center">'+
+    '<button class="iconbtn" onclick="realGo(\'notifications\')" aria-label="الإشعارات">'+
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 16v-5a6 6 0 1 0-12 0v5l-2 3h16l-2-3zm-4 3a2 2 0 0 1-4 0"/></svg>'+
+    (unread?'<span class="badge">'+ar(unread)+'</span>':"")+'</button>'+
+    '<button class="iconbtn" onclick="realGo(\'settings\')" aria-label="الإعدادات">'+
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></svg></button>'+
     '<div class="avatar">'+esc(initial)+'</div></div></div>';
 }
 function emptyBox(text){ return '<div class="card" style="text-align:center;color:var(--muted);line-height:1.9">'+esc(text)+'</div>'; }
@@ -279,13 +285,16 @@ function studentHome(){
       '<div class="s">ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+' – '+ar(w.page_to)+
       '<br>الاستحقاق: '+esc(w.due_on)+' · '+esc(STATUS_NAMES[w.status])+'</div>'+
       '<button class="btn" '+(canRequest?'onclick="realRequestWard(\''+w.id+'\')"':"disabled")+'>'+
-      (w.status==="requested"?"تم إرسال الطلب للمعلم":"طلب التسميع")+'</button></div>';
+      (w.status==="requested"?"تم إرسال الطلب للمعلم":"طلب التسميع")+'</button>'+
+      '<button class="btn ghost" onclick="toggleRecord(\''+w.id+'\',this)">تسجيل تسميع صوتي وإرساله للمعلم</button></div>';
   }
   var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
   return header("أهلًا، "+(profile.name||"طالب"),"وردك وخططك الحقيقية من حسابك")+hero+
     '<div class="sec"><h2>خططي</h2><span onclick="realGo(\'plans\')" style="cursor:pointer">عرض الكل</span></div>'+
     (cache.plans.length?'<div style="display:flex;flex-direction:column;gap:11px">'+cache.plans.map(planRowReal).join("")+'</div>'
                        :emptyBox("لا خطط نشطة بعد."))+
+    (function(){var ap=cache.wards.filter(function(x){return x.status==="approved";}).slice(-1)[0];
+      return ap?'<button class="btn petrol" onclick="shareCard(\''+ap.id+'\')">بطاقة مشاركة آخر ورد معتمد</button><div id="shareOut"></div>':"";})()+
     '<div class="sec"><h2>الإشعارات'+(unread?' ('+ar(unread)+' جديد)':"")+'</h2>'+
     (unread?'<span onclick="realMarkRead()" style="cursor:pointer">تعليم الكل كمقروء</span>':"")+'</div>'+
     '<div style="display:flex;flex-direction:column;gap:9px">'+notifList()+'</div>';
@@ -392,7 +401,32 @@ function studentReport(){
     '<div class="stat hot"><b>'+ar(cache.wards.filter(function(w){return w.status==="requested";}).length)+'</b><small>بانتظار المعلم</small></div>'+
     '<div class="stat"><b>'+ar(cache.plans.length)+'</b><small>خطة نشطة</small></div></div>'+
     (cache.plans.length?'<div style="display:flex;flex-direction:column;gap:11px">'+cache.plans.map(planRowReal).join("")+'</div>'
-                       :emptyBox("لا خطط بعد، فلا تقرير بعد."));
+                       :emptyBox("لا خطط بعد، فلا تقرير بعد."))+
+    reportExtra();
+}
+function reportExtra(){
+  var errs=cache.errors||[];
+  var open=errs.filter(function(e){return e.status==="open";}).length;
+  var corrected=errs.filter(function(e){return e.status==="corrected";}).length;
+  var approvedE=errs.filter(function(e){return e.status==="approved";}).length;
+  var far=cache.plans.filter(function(p){return p.type==="far_review";})[0];
+  var farTxt=far?("مفعّلة · "+ar(cache.wards.filter(function(w){return w.plan_id===far.id&&w.status==="approved";}).length)+" ربعًا معتمدًا"):"غير مفعّلة بعد";
+  var cats=Object.keys(ERR_CATS).map(function(c){
+    var n=errs.filter(function(e){return e.category===c;}).length;
+    var pct=errs.length?Math.round(n*100/errs.length):0;
+    return '<div class="errbar"><span class="lbl">'+ERR_CATS[c]+'</span><span class="bar"><i style="width:'+pct+'%"></i></span><span class="val">'+ar(n)+'</span></div>';
+  }).join("");
+  var lastAp=cache.wards.filter(function(w){return w.status==="approved";}).slice(-1)[0];
+  return '<div class="card" id="printReport"><h3 style="color:var(--petrol)">تقرير الطالب</h3>'+
+    '<p style="line-height:2;margin:8px 0">الاسم: '+esc(profile.name||"")+'<br>'+
+    'الأوراد المعتمدة: '+ar(cache.wards.filter(function(w){return w.status==="approved";}).length)+
+    ' · المتبقية: '+ar(cache.wards.filter(function(w){return w.status!=="approved";}).length)+'<br>'+
+    'الأخطاء: مفتوحة '+ar(open)+' · مصححة بانتظار المعلم '+ar(corrected)+' · معتمدة '+ar(approvedE)+'<br>'+
+    'المراجعة البعيدة: '+farTxt+'</p>'+cats+'</div>'+
+    '<button class="btn petrol" onclick="window.print()">طباعة / حفظ PDF</button>'+
+    (lastAp?'<button class="btn" onclick="shareCard(\''+lastAp.id+'\')">بطاقة مشاركة آخر ورد معتمد</button><div id="shareOut"></div>':"")+
+    '<button class="btn ghost" onclick="realGo(\'mutashabihat\')">المتشابهات</button>'+
+    '<button class="btn ghost" onclick="realGo(\'rewards\')">مكافآتي</button>';
 }
 
 /* ===== teacher / admin pages ===== */
@@ -411,6 +445,7 @@ function teacherDash(){
       esc(PLAN_NAMES[p.type]||"ورد")+' · ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)+
       (w.request_note?'<br>'+esc(w.request_note):"")+'</small></span>'+
       '<span style="display:flex;flex-direction:column;gap:6px">'+
+      '<button class="pill due" onclick="openSession(\''+w.id+'\')">جلسة التسميع</button>'+
       '<button class="pill ok" onclick="realDecide(\''+w.id+'\',true)">اعتماد الإتقان</button>'+
       '<button class="pill due" onclick="realDecide(\''+w.id+'\',false)">طلب إعادة</button></span></div>';
   }).join(""):emptyBox("لا طلبات تسميع منتظرة الآن.");
@@ -526,18 +561,428 @@ window.realCreatePlan=async function(){
   loading(false);
 };
 
+var SURAHS=[[1, "ٱلْفَاتِحَةِ", 7], [2, "البَقَرَةِ", 286], [3, "آلِ عِمۡرَانَ", 200], [4, "النِّسَاءِ", 176], [5, "المَائـِدَةِ", 120], [6, "الأَنۡعَامِ", 165], [7, "الأَعۡرَافِ", 206], [8, "الأَنفَالِ", 75], [9, "التَّوۡبَةِ", 129], [10, "يُونُسَ", 109], [11, "هُودٍ", 123], [12, "يُوسُفَ", 111], [13, "الرَّعۡدِ", 43], [14, "إِبۡرَاهِيمَ", 52], [15, "الحِجۡرِ", 99], [16, "النَّحۡلِ", 128], [17, "الإِسۡرَاءِ", 111], [18, "الكَهۡفِ", 110], [19, "مَرۡيَمَ", 98], [20, "طه", 135], [21, "الأَنبِيَاءِ", 112], [22, "الحَجِّ", 78], [23, "المُؤۡمِنُونَ", 118], [24, "النُّورِ", 64], [25, "الفُرۡقَانِ", 77], [26, "الشُّعَرَاءِ", 227], [27, "النَّمۡلِ", 93], [28, "القَصَصِ", 88], [29, "العَنكَبُوتِ", 69], [30, "الرُّومِ", 60], [31, "لُقۡمَانَ", 34], [32, "السَّجۡدَةِ", 30], [33, "الأَحۡزَابِ", 73], [34, "سَبَإٍ", 54], [35, "فَاطِرٍ", 45], [36, "يسٓ", 83], [37, "الصَّافَّاتِ", 182], [38, "صٓ", 88], [39, "الزُّمَرِ", 75], [40, "غَافِرٍ", 85], [41, "فُصِّلَتۡ", 54], [42, "الشُّورَىٰ", 53], [43, "الزُّخۡرُفِ", 89], [44, "الدُّخَانِ", 59], [45, "الجَاثِيَةِ", 37], [46, "الأَحۡقَافِ", 35], [47, "مُحَمَّدٍ", 38], [48, "الفَتۡحِ", 29], [49, "الحُجُرَاتِ", 18], [50, "قٓ", 45], [51, "الذَّارِيَاتِ", 60], [52, "الطُّورِ", 49], [53, "النَّجۡمِ", 62], [54, "القَمَرِ", 55], [55, "الرَّحۡمَٰن", 78], [56, "الوَاقِعَةِ", 96], [57, "الحَدِيدِ", 29], [58, "المُجَادلَةِ", 22], [59, "الحَشۡرِ", 24], [60, "المُمۡتَحنَةِ", 13], [61, "الصَّفِّ", 14], [62, "الجُمُعَةِ", 11], [63, "المُنَافِقُونَ", 11], [64, "التَّغَابُنِ", 18], [65, "الطَّلَاقِ", 12], [66, "التَّحۡرِيمِ", 12], [67, "المُلۡكِ", 30], [68, "القَلَمِ", 52], [69, "الحَاقَّةِ", 52], [70, "المَعَارِجِ", 44], [71, "نُوحٍ", 28], [72, "الجِنِّ", 28], [73, "المُزَّمِّلِ", 20], [74, "المُدَّثِّرِ", 56], [75, "القِيَامَةِ", 40], [76, "الإِنسَانِ", 31], [77, "المُرۡسَلَاتِ", 50], [78, "النَّبَإِ", 40], [79, "النَّازِعَاتِ", 46], [80, "عَبَسَ", 42], [81, "التَّكۡوِيرِ", 29], [82, "الانفِطَارِ", 19], [83, "المُطَفِّفِينَ", 36], [84, "الانشِقَاقِ", 25], [85, "البُرُوجِ", 22], [86, "الطَّارِقِ", 17], [87, "الأَعۡلَىٰ", 19], [88, "الغَاشِيَةِ", 26], [89, "الفَجۡرِ", 30], [90, "البَلَدِ", 20], [91, "الشَّمۡسِ", 15], [92, "اللَّيۡلِ", 21], [93, "الضُّحَىٰ", 11], [94, "الشَّرۡحِ", 8], [95, "التِّينِ", 8], [96, "العَلَقِ", 19], [97, "القَدۡرِ", 5], [98, "البَيِّنَةِ", 8], [99, "الزَّلۡزَلَةِ", 8], [100, "العَادِيَاتِ", 11], [101, "القَارِعَةِ", 11], [102, "التَّكَاثُرِ", 8], [103, "العَصۡرِ", 3], [104, "الهُمَزَةِ", 9], [105, "الفِيلِ", 5], [106, "قُرَيۡشٍ", 4], [107, "المَاعُونِ", 7], [108, "الكَوۡثَرِ", 3], [109, "الكَافِرُونَ", 6], [110, "النَّصۡرِ", 3], [111, "المَسَدِ", 5], [112, "الإِخۡلَاصِ", 4], [113, "الفَلَقِ", 5], [114, "النَّاسِ", 6]];
+
+/* ===== نسخة النشر: مصحف/جلسة/صوتي/مكافآت/تقارير/إدارة/إعدادات ===== */
+var ERR_CATS={forgetting:"نسيان",hesitation:"تردد",substitution:"استبدال",mutashabihat:"متشابهات",tajweed:"تجويد",other:"أخرى"};
+var RECITERS=[
+ {id:"Husary_128kbps",name:"محمود خليل الحصري"},
+ {id:"Minshawy_Murattal_128kbps",name:"محمد صديق المنشاوي"},
+ {id:"Abdul_Basit_Murattal_192kbps",name:"عبد الباسط عبد الصمد"},
+ {id:"Abdurrahmaan_As-Sudais_192kbps",name:"عبد الرحمن السديس"},
+ {id:"MaherAlMuaiqly128kbps",name:"ماهر المعيقلي"},
+ {id:"Alafasy_128kbps",name:"مشاري راشد العفاسي"}];
+var mushafState={surah:null,data:null,hidden:0,reciter:localStorage.getItem("rattel_reciter")||RECITERS[0].id,repeat:+(localStorage.getItem("rattel_repeat")||1),tafsir:""};
+var sessionState={wardId:null,pages:[],cat:"forgetting",audioUrl:""};
+var audioEl=null,audioQueue=[],audioLeft=1;
+function pad3(n){return ("00"+n).slice(-3);}
+function ayahAudioUrl(s,a){return "https://everyayah.com/data/"+mushafState.reciter+"/"+pad3(s)+pad3(a)+".mp3";}
+function playQueue(urls,repeat){
+  audioQueue=urls.slice();audioLeft=repeat||1;
+  if(!audioEl){audioEl=new Audio();audioEl.addEventListener("ended",function(){
+    if(audioLeft>1){audioLeft--;audioEl.currentTime=0;audioEl.play().catch(function(){});return;}
+    audioQueue.shift();
+    if(audioQueue.length){audioLeft=mushafState.repeat;audioEl.src=audioQueue[0];audioEl.play().catch(function(e){toast("تعذر التشغيل: "+netErr(e));});}
+  });}
+  if(!audioQueue.length)return;
+  audioEl.src=audioQueue[0];audioEl.play().catch(function(e){toast("تعذر التشغيل، تحقق من الاتصال");});
+}
+window.stopAudio=function(){if(audioEl){audioEl.pause();audioQueue=[];}toast("أُوقف الاستماع");};
+async function quranFetch(url,cacheKey){
+  try{var c=localStorage.getItem(cacheKey);if(c)return JSON.parse(c);}catch(e){}
+  var res=await fetch(url);if(!res.ok)throw new Error("تعذر جلب النص ("+res.status+")");
+  var data=await res.json();
+  try{localStorage.setItem(cacheKey,JSON.stringify(data));}catch(e){}
+  return data;
+}
+function mushafPage(){
+  if(!mushafState.surah){
+    var list=SURAHS.map(function(s){
+      return '<button class="student" onclick="openSurah('+s[0]+')"><span class="avatar">'+ar(s[0])+'</span>'+
+      '<span class="pinfo"><b>سورة '+esc(s[1])+'</b><small>'+ar(s[2])+' آية</small></span></button>';
+    }).join("");
+    return header("المصحف","١١٤ سورة · النص العثماني · تفسير السعدي")+
+      '<div class="search"><input id="surahSearch" placeholder="ابحث باسم السورة أو رقمها" oninput="filterSurahs(this.value)"></div>'+
+      '<div id="surahList" style="display:flex;flex-direction:column;gap:9px">'+list+'</div>';
+  }
+  var d=mushafState.data,s=SURAHS[mushafState.surah-1];
+  if(!d)return header("سورة "+s[1],"جارٍ جلب النص…")+emptyBox("جارٍ التحميل من مصدر النص العثماني…");
+  var total=d.ayahs.length,shown=total-mushafState.hidden;
+  var ayahs=d.ayahs.map(function(a,i){
+    var hid=i>=shown;
+    return '<span class="ayah'+(hid?" hidden":"")+'" onclick="ayahTap('+a.numberInSurah+')" title="اضغط للتفسير والاستماع">'+esc(a.text)+
+      ' <span style="color:var(--gold);font-size:20px">﴿'+ar(a.numberInSurah)+'﴾</span></span> ';
+  }).join("");
+  var recOpts=RECITERS.map(function(r){return '<option value="'+r.id+'"'+(r.id===mushafState.reciter?" selected":"")+'>'+r.name+'</option>';}).join("");
+  var repOpts=[1,3,5,10].map(function(n){return '<option value="'+n+'"'+(n===mushafState.repeat?" selected":"")+'>تكرار '+ar(n)+'</option>';}).join("");
+  return header("سورة "+s[1],ar(total)+" آية · الظاهرة "+ar(shown)+" من "+ar(total))+
+    '<button class="btn ghost" style="margin-top:0" onclick="closeSurah()">كل السور</button>'+
+    '<div class="chips"><button onclick="setHidden('+total+')">إخفاء الكل</button>'+
+    '<button onclick="revealAyah()">إظهار آية</button><button onclick="setHidden(0)">إظهار الكل</button></div>'+
+    '<div class="card form"><label>القارئ<select onchange="setReciter(this.value)">'+recOpts+'</select></label>'+
+    '<label>التكرار<select onchange="setRepeat(this.value)">'+repOpts+'</select></label>'+
+    '<div class="row2"><button class="btn petrol" style="margin-top:0" onclick="playSurah()">استماع السورة</button>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="stopAudio()">إيقاف</button></div></div>'+
+    '<div class="mushaf-page"><div class="surah-name">سورة '+esc(s[1])+'</div>'+
+    '<div class="quran">'+ayahs+'</div>'+
+    '<div class="page-num">اضغط أي آية لتفسير السعدي واستماعها</div></div>'+
+    (mushafState.tafsir?'<div class="card"><b style="color:var(--petrol)">تفسير السعدي</b><p style="line-height:2;margin:10px 0 0">'+esc(mushafState.tafsir)+'</p></div>':"");
+}
+window.filterSurahs=function(q){
+  q=String(q||"").trim();
+  var el=document.getElementById("surahList");if(!el)return;
+  el.innerHTML=SURAHS.filter(function(s){return !q||s[1].indexOf(q)>=0||String(s[0])===q;}).map(function(s){
+    return '<button class="student" onclick="openSurah('+s[0]+')"><span class="avatar">'+ar(s[0])+'</span>'+
+    '<span class="pinfo"><b>سورة '+esc(s[1])+'</b><small>'+ar(s[2])+' آية</small></span></button>';
+  }).join("")||emptyBox("لا سورة بهذا الاسم.");
+};
+window.openSurah=async function(n){
+  mushafState.surah=n;mushafState.data=null;mushafState.hidden=0;mushafState.tafsir="";
+  renderReal("mushaf");loading(true);
+  try{
+    var d=await quranFetch("https://api.alquran.cloud/v1/surah/"+n+"/quran-uthmani","rattel_surah_"+n);
+    mushafState.data=d.data;
+  }catch(e){toast(netErr(e));mushafState.surah=null;}
+  loading(false);renderReal("mushaf");
+};
+window.closeSurah=function(){mushafState.surah=null;mushafState.data=null;renderReal("mushaf");};
+window.setHidden=function(n){if(mushafState.data)mushafState.hidden=Math.max(0,Math.min(mushafState.data.ayahs.length,n));renderReal("mushaf");};
+window.revealAyah=function(){setHidden(mushafState.hidden-1);};
+window.setReciter=function(v){mushafState.reciter=v;try{localStorage.setItem("rattel_reciter",v);}catch(e){}};
+window.setRepeat=function(v){mushafState.repeat=+v;try{localStorage.setItem("rattel_repeat",v);}catch(e){}};
+window.playSurah=function(){
+  if(!mushafState.data)return;
+  playQueue(mushafState.data.ayahs.map(function(a){return ayahAudioUrl(mushafState.surah,a.numberInSurah);}),mushafState.repeat);
+};
+window.ayahTap=async function(a){
+  playQueue([ayahAudioUrl(mushafState.surah,a)],mushafState.repeat);
+  mushafState.tafsir="جارٍ جلب تفسير السعدي…";renderReal("mushaf");
+  try{
+    var d=await quranFetch("https://quranenc.com/api/v1/translation/aya/arabic_saadi/"+mushafState.surah+"/"+a,
+      "rattel_saadi_"+mushafState.surah+"_"+a);
+    var r=(d&&d.result)||{};
+    mushafState.tafsir=r.translation||"لا تفسير متاح لهذه الآية في المصدر.";
+  }catch(e){
+    mushafState.tafsir="تعذر جلب تفسير السعدي من QuranEnc حاليًا. افتحه من: quranenc.com/en/browse/arabic_saadi/"+mushafState.surah;
+  }
+  renderReal("mushaf");
+};
+
+/* ===== جلسة تسميع المعلم ===== */
+function wardById(id){return cache.wards.filter(function(w){return w.id===id;})[0];}
+function wardErrors(id){return (cache.errors||[]).filter(function(e){return e.ward_id===id;});}
+window.openSession=async function(wardId){
+  var w=wardById(wardId);if(!w)return;
+  sessionState={wardId:wardId,pages:[],cat:sessionState.cat||"forgetting",audioUrl:""};
+  renderReal("session");loading(true);
+  try{
+    for(var p=w.page_from;p<=w.page_to;p++){
+      var d=await quranFetch("https://api.alquran.cloud/v1/page/"+p+"/quran-uthmani","rattel_page_"+p);
+      sessionState.pages.push(d.data);
+    }
+    if(w.audio_path){
+      try{
+        var s=await sbFetch("/storage/v1/object/sign/recitations/"+w.audio_path,{method:"POST",body:{expiresIn:3600}});
+        if(s&&s.signedURL)sessionState.audioUrl=SB_URL+"/storage/v1"+s.signedURL;
+      }catch(e){}
+    }
+  }catch(e){toast(netErr(e));}
+  loading(false);renderReal("session");
+};
+function sessionPage(){
+  var w=wardById(sessionState.wardId);
+  if(!w)return header("جلسة التسميع","")+emptyBox("اختر وردًا مطلوبًا من اللوحة لبدء الجلسة.");
+  var p=planOf(w),errs=wardErrors(w.id);
+  var cats=Object.keys(ERR_CATS).map(function(c){
+    return '<button class="'+(sessionState.cat===c?"on":"")+'" onclick="setSessionCat(\''+c+'\')">'+ERR_CATS[c]+'</button>';
+  }).join("");
+  var pages=sessionState.pages.length?sessionState.pages.map(function(pg){
+    var ayahs=pg.ayahs.map(function(a){
+      var words=a.text.split(/\s+/).map(function(word,wi){
+        var has=errs.some(function(e){return e.surah===a.surah.number&&e.ayah===a.numberInSurah&&e.word_index===wi&&e.status!=="approved";});
+        return '<span class="word'+(has?" err":"")+'" onclick="markWord('+a.surah.number+','+a.numberInSurah+','+a.page+','+wi+',this)">'+esc(word)+'</span>';
+      }).join(" ");
+      return words+' <span style="color:var(--gold);font-size:19px">﴿'+ar(a.numberInSurah)+'﴾</span> ';
+    }).join("");
+    return '<div class="mushaf-page"><div class="surah-name">صفحة '+ar(pg.number)+'</div><div class="quran" style="font-size:25px">'+ayahs+'</div></div>';
+  }).join(""):emptyBox("جارٍ جلب نص صفحات الورد…");
+  var errList=errs.length?errs.map(function(e){
+    var st=e.status==="open"?"مفتوح":e.status==="corrected"?"صُحّح وبانتظار اعتمادك":"اعتُمد تصحيحه";
+    return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
+      '<small>سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+(e.note?" · "+esc(e.note):"")+'</small></span>'+
+      (e.status==="corrected"?'<button class="pill ok" onclick="approveCorrection(\''+e.id+'\')">اعتماد التصحيح</button>':"")+'</div>';
+  }).join(""):emptyBox("لا أخطاء مسجلة في هذا الورد بعد. اضغط أي كلمة لتسجيل خطأ.");
+  return header("جلسة التسميع",studentName(w.student_id)+" · "+(PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to))+
+    (w.request_note?'<div class="note"><b>ملاحظة الطالب</b><small>'+esc(w.request_note)+'</small></div>':"")+
+    (sessionState.audioUrl?'<div class="card"><b style="color:var(--petrol)">التسميع الصوتي المرسَل</b><audio controls style="width:100%;margin-top:10px" src="'+esc(sessionState.audioUrl)+'"></audio></div>':
+      (w.audio_path?emptyBox("أرسل الطالب تسجيلًا، لكن تعذر فتحه. تأكد من تشغيل قسم التخزين في قاعدة البيانات."):""))+
+    '<div class="sec"><h2>تصنيف الخطأ</h2></div><div class="chips">'+cats+'</div>'+pages+
+    '<div class="sec"><h2>أخطاء الورد ('+ar(errs.length)+')</h2></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+errList+'</div>'+
+    '<button class="btn" onclick="sessionDecide(true)">اعتماد الإتقان وفتح التالي</button>'+
+    '<button class="btn ghost" onclick="sessionDecide(false)">طلب إعادة</button>';
+}
+window.setSessionCat=function(c){sessionState.cat=c;renderReal("session");};
+window.markWord=async function(surah,ayah,page,wi,el){
+  var w=wardById(sessionState.wardId);if(!w)return;
+  loading(true);
+  try{
+    var rows=await sbFetch("/rest/v1/errors",{method:"POST",prefer:"return=representation",body:{
+      ward_id:w.id,student_id:w.student_id,page:page,surah:surah,ayah:ayah,word_index:wi,
+      word_text:el?el.textContent:"",category:sessionState.cat,created_by:profile.id}});
+    if(rows&&rows[0])cache.errors.push(rows[0]);
+    toast("سُجّل خطأ "+ERR_CATS[sessionState.cat]);
+  }catch(e){toast(netErr(e));}
+  loading(false);renderReal("session");
+};
+window.approveCorrection=async function(id){
+  loading(true);
+  try{await rpc("approve_error_correction",{p_error_id:id});toast("اعتُمد التصحيح");await loadRealData();}
+  catch(e){toast(netErr(e));}
+  loading(false);renderReal("session");
+};
+window.sessionDecide=async function(approve){
+  var id=sessionState.wardId;loading(true);
+  try{
+    await rpc(approve?"approve_ward":"repeat_ward",{p_ward_id:id});
+    toast(approve?"اعتُمد الإتقان وفُتح الورد التالي":"طُلبت إعادة الورد");
+    await loadRealData();renderReal("dash");
+  }catch(e){toast(netErr(e));renderReal("session");}
+  loading(false);
+};
+
+/* ===== التسميع الصوتي المرسَل ===== */
+var recorder=null,recChunks=[],recWardId=null;
+window.toggleRecord=async function(wardId,btn){
+  if(recorder&&recorder.state==="recording"){recorder.stop();return;}
+  if(!navigator.mediaDevices||!window.MediaRecorder){toast("التسجيل غير مدعوم على هذا الجهاز");return;}
+  try{
+    var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recChunks=[];recWardId=wardId;
+    recorder=new MediaRecorder(stream);
+    recorder.ondataavailable=function(e){if(e.data.size)recChunks.push(e.data);};
+    recorder.onstop=async function(){
+      stream.getTracks().forEach(function(t){t.stop();});
+      var blob=new Blob(recChunks,{type:recorder.mimeType||"audio/webm"});
+      await uploadRecitation(wardId,blob);
+    };
+    recorder.start();
+    toast("جارٍ التسجيل… اضغط الزر مرة أخرى للإيقاف والإرسال");
+    if(btn)btn.textContent="إيقاف وإرسال التسجيل";
+  }catch(e){toast("تعذر فتح الميكروفون، اسمح للتطبيق باستخدامه");}
+};
+async function uploadRecitation(wardId,blob){
+  loading(true);
+  try{
+    var ext=(blob.type.indexOf("mp4")>=0||blob.type.indexOf("aac")>=0)?"m4a":"webm";
+    var path=profile.id+"/"+wardId+"-"+Date.now()+"."+ext;
+    var res=await fetch(SB_URL+"/storage/v1/object/recitations/"+path,{
+      method:"POST",
+      headers:{"apikey":SB_KEY,"Authorization":"Bearer "+session.access_token,
+        "Content-Type":blob.type||"audio/webm","x-upsert":"true"},
+      body:blob});
+    if(!res.ok)throw new Error("تعذر رفع التسجيل ("+res.status+") — تأكد من تشغيل قسم التخزين");
+    await rpc("set_ward_audio",{p_ward_id:wardId,p_path:path});
+    toast("أُرسل تسميعك الصوتي للمعلم");
+    await loadRealData();renderReal("home");
+  }catch(e){toast(netErr(e));}
+  loading(false);
+}
+
+/* ===== المكافآت ===== */
+function rewardsPage(){
+  var list=(cache.rewards||[]);
+  if(profile.role==="student"){
+    return header("مكافآتي","مكافآت أسبوعية من معلمك")+
+      (list.length?list.map(function(r){
+        return '<div class="student"><span class="pinfo"><b>'+esc(r.title)+'</b><small>'+
+          esc(r.description||"")+' · أسبوع '+esc(r.week_start)+'</small></span>'+
+          '<span class="pill '+(r.status==="given"?"ok":"due")+'">'+
+          (r.status==="given"?"مُنحت":r.status==="earned"?"استحققْتَها":"قيد التحقيق")+'</span></div>';
+      }).join(""):emptyBox("لا مكافآت بعد. أكمل وردك هذا الأسبوع."));
+  }
+  var students=cache.students.filter(function(s){return s.role==="student";});
+  var opts=students.map(function(s){return '<option value="'+s.id+'">'+esc(s.name||"طالب")+'</option>';}).join("");
+  return header("المكافآت الأسبوعية","تحفيز هادئ بلا منافسة")+
+    (students.length?'<div class="card form"><label>الطالب<select id="rewardStudent">'+opts+'</select></label>'+
+      '<label>عنوان المكافأة<input class="field" id="rewardTitle" placeholder="مثال: إتمام ورد الأسبوع"></label>'+
+      '<label>وصف<input class="field" id="rewardDesc" placeholder="اختياري"></label>'+
+      '<button class="btn" onclick="createReward()">إنشاء مكافأة هذا الأسبوع</button></div>'
+      :emptyBox("لا طلاب بعد."))+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+
+    (list.length?list.map(function(r){
+      return '<div class="student"><span class="pinfo"><b>'+esc(r.title)+'</b><small>'+
+        esc(studentName(r.student_id))+' · أسبوع '+esc(r.week_start)+' · '+
+        (r.status==="given"?"مُنحت":r.status==="earned"?"مستحقة":"قيد التحقيق")+'</small></span>'+
+        (r.status!=="given"?'<button class="pill ok" onclick="markReward(\''+r.id+'\',\''+(r.status==="pending"?"earned":"given")+'\')">'+
+          (r.status==="pending"?"استحقها":"تعليمها مُنحت")+'</button>':"")+'</div>';
+    }).join(""):emptyBox("لا مكافآت منشأة بعد."))+'</div>';
+}
+window.createReward=async function(){
+  var title=val("rewardTitle");if(!title){toast("اكتب عنوان المكافأة");return;}
+  var d=new Date();d.setDate(d.getDate()-d.getDay());
+  var week=d.toISOString().slice(0,10);
+  loading(true);
+  try{
+    await sbFetch("/rest/v1/rewards",{method:"POST",prefer:"return=minimal",body:{
+      student_id:document.getElementById("rewardStudent").value,teacher_id:profile.id,
+      title:title,description:val("rewardDesc")||null,week_start:week}});
+    toast("أُنشئت المكافأة");await loadRealData();renderReal("rewards");
+  }catch(e){toast(netErr(e));}
+  loading(false);
+};
+window.markReward=async function(id,status){
+  loading(true);
+  try{
+    var body={status:status};
+    if(status==="earned")body.earned_at=new Date().toISOString();
+    if(status==="given")body.given_at=new Date().toISOString();
+    await sbFetch("/rest/v1/rewards?id=eq."+id,{method:"PATCH",prefer:"return=minimal",body:body});
+    toast(status==="given"?"عُلّمت المكافأة مُنحت":"استحق الطالب المكافأة");
+    await loadRealData();renderReal("rewards");
+  }catch(e){toast(netErr(e));}
+  loading(false);
+};
+
+/* ===== المتشابهات ===== */
+function mutashabihatPage(){
+  var list=(cache.errors||[]).filter(function(e){return e.category==="mutashabihat";});
+  return header("المتشابهات","مواضع أخطائك في الآيات المتشابهة")+
+    (list.length?list.map(function(e){
+      return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"موضع متشابه")+'</b><small>'+
+        'سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+
+        (e.status==="open"?"يحتاج مراجعة":e.status==="corrected"?"راجعتَه وبانتظار المعلم":"اعتُمد")+'</small></span>'+
+        (e.status==="open"?'<button class="pill due" onclick="reviewMutashabihat(\''+e.id+'\')">راجعتها</button>':"")+
+        '<button class="pill ok" onclick="openSurah('+(e.surah||1)+');realGo(\'mushaf\')">افتح السورة</button></div>';
+    }).join(""):emptyBox("لا أخطاء متشابهات مسجلة عليك. أحسنت."));
+}
+window.reviewMutashabihat=async function(id){
+  loading(true);
+  try{
+    try{await rpc("mark_mutashabihat_reviewed",{p_error_id:id});}
+    catch(e){await rpc("correct_error",{p_error_id:id});}
+    toast("أُبلغ معلمك أنك راجعتها");await loadRealData();renderReal("mutashabihat");
+  }catch(e){toast(netErr(e));}
+  loading(false);
+};
+
+/* ===== الإشعارات ===== */
+function notificationsPage(){
+  var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
+  return header("الإشعارات",unread?ar(unread)+" غير مقروء":"كلها مقروءة")+
+    (unread?'<button class="btn ghost" style="margin-top:0" onclick="realMarkRead()">تعليم الكل كمقروء</button>':"")+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+notifList()+'</div>';
+}
+
+/* ===== لوحة المدير ===== */
+function adminPage(){
+  var users=cache.profiles&&cache.profiles.length?cache.profiles:cache.students;
+  var roleNames={admin:"مدير المنصة",teacher:"معلم",student:"طالب"};
+  return header("إدارة المنصة",ar(users.length)+" مستخدمًا")+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+
+    users.map(function(u){
+      return '<div class="student"><span class="avatar">'+esc((u.name||"؟").charAt(0))+'</span>'+
+      '<span class="pinfo"><b>'+esc(u.name||"بدون اسم")+'</b><small>'+esc(roleNames[u.role]||u.role)+
+      (u.is_active===false?" · موقوف":" · مفعّل")+'</small></span>'+
+      (u.id!==profile.id?'<button class="pill '+(u.is_active===false?"ok":"due")+'" onclick="toggleUser(\''+u.id+'\','+(u.is_active===false?"true":"false")+')">'+
+        (u.is_active===false?"تفعيل":"إيقاف")+'</button>':"")+'</div>';
+    }).join("")+'</div>'+
+    '<button class="btn petrol" onclick="realCreateInvite(\'teacher\')">إنشاء رمز دعوة معلم</button>'+
+    '<button class="btn ghost" onclick="realCreateInvite(\'student\')">إنشاء رمز دعوة طالب</button>'+
+    '<div id="inviteOut"></div>';
+}
+window.toggleUser=async function(id,activate){
+  loading(true);
+  try{
+    await sbFetch("/rest/v1/profiles?id=eq."+id,{method:"PATCH",prefer:"return=minimal",body:{is_active:activate}});
+    toast(activate?"فُعّل الحساب":"أُوقف الحساب");await loadRealData();renderReal("admin");
+  }catch(e){toast(netErr(e));}
+  loading(false);
+};
+
+/* ===== الإعدادات والخصوصية ===== */
+function applySettings(){
+  var dark=localStorage.getItem("rattel_dark")==="1";
+  var scale=+(localStorage.getItem("rattel_font")||100);
+  document.body.classList.toggle("dark",dark);
+  document.documentElement.style.fontSize=scale+"%";
+}
+function settingsPage(){
+  var dark=localStorage.getItem("rattel_dark")==="1";
+  var scale=+(localStorage.getItem("rattel_font")||100);
+  return header("الإعدادات",esc(profile.name||"")+" · "+(profile.role==="student"?"طالب":profile.role==="teacher"?"معلم":"مدير المنصة"))+
+    '<div class="card form">'+
+    '<label>الوضع الليلي<select onchange="setDark(this.value)"><option value="0"'+(!dark?" selected":"")+'>فاتح عاجي</option>'+
+    '<option value="1"'+(dark?" selected":"")+'>ليلي</option></select></label>'+
+    '<label>حجم الخط: <span id="fontVal">'+ar(scale)+'٪</span>'+
+    '<input type="range" min="100" max="200" step="10" value="'+scale+'" oninput="setFont(this.value)" style="width:100%"></label>'+
+    '</div>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="realGo(\'about\')">عن التطبيق وسياسة الخصوصية</button>'+
+    '<button class="btn petrol" onclick="doLogout()">تسجيل الخروج</button>';
+}
+window.setDark=function(v){try{localStorage.setItem("rattel_dark",v);}catch(e){}applySettings();renderReal("settings");};
+window.setFont=function(v){try{localStorage.setItem("rattel_font",v);}catch(e){}applySettings();
+  var el=document.getElementById("fontVal");if(el)el.textContent=ar(v)+"٪";};
+function aboutPage(){
+  return header("عن رُتِّل","مراجعة القرآن بطريقة ممتعة")+
+  '<div class="card" style="line-height:2">'+
+  '<p>رُتِّل منصة تحفيظ ومراجعة قرآن بإشراف المعلم: ثلاث خطط مستقلة (مراجعة أساسية، حفظ جديد، مراجعة بعيدة)، والورد مقفول لا يفتحه إلا المعلم بعد اعتماد الإتقان.</p>'+
+  '<h3 style="color:var(--petrol)">سياسة الخصوصية</h3>'+
+  '<p>نجمع بيانات الحساب (الاسم والبريد والدور) وبيانات التعلم (الخطط والأوراد والأخطاء والمكافآت وتقدم الأذكار) والتسجيلات الصوتية التي يرسلها الطالب لمعلمه. تُستخدم فقط لتشغيل المنصة، ولا تُباع ولا تُستخدم للإعلانات.</p>'+
+  '<p>لا يرى بيانات الطالب إلا هو ومعلمه ومدير المنصة. لا تظهر صورة الطالب أو بريده في بطاقات المشاركة أو التقارير. كلمات السر لا تُحفظ بصورتها الأصلية، والتسجيلات في تخزين خاص.</p>'+
+  '<p>لطلب حذف الحساب وكل بياناته تواصل مع إدارة المنصة عبر البريد المسجل في صفحة التطبيق على المتجر.</p>'+
+  '<p>نص القرآن العثماني من AlQuran Cloud، والتفسير للسعدي فقط عبر QuranEnc، والصوتيات من EveryAyah.</p>'+
+  '<p class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي، اجعلها اللهم خالصة لوجهك الكريم</p></div>';
+}
+
+/* ===== بطاقة المشاركة ===== */
+window.shareCard=function(wardId){
+  var w=wardById(wardId);if(!w||w.status!=="approved"){toast("البطاقة بعد اعتماد الورد فقط");return;}
+  var p=planOf(w);
+  var c=document.createElement("canvas");c.width=1080;c.height=1350;
+  var x=c.getContext("2d");
+  x.fillStyle="#f7f1e3";x.fillRect(0,0,1080,1350);
+  x.fillStyle="#0b4a4e";x.beginPath();x.roundRect(70,70,940,1210,48);x.fill();
+  x.textAlign="center";x.fillStyle="#e0a11c";
+  x.font="800 64px 'Noto Kufi Arabic',sans-serif";x.fillText("رُتِّل",540,240);
+  x.fillStyle="#ffffff";x.font="800 92px 'Noto Kufi Arabic',sans-serif";
+  x.fillText("أتقنتُ وردي",540,430);
+  x.font="700 54px 'Noto Sans Arabic',sans-serif";x.fillStyle="#d7e8e6";
+  x.fillText(PLAN_NAMES[p.type]||"ورد الحفظ",540,560);
+  x.fillText("الصفحات "+w.page_from+" – "+w.page_to,540,660);
+  if(profile&&profile.name){x.fillStyle="#ffffff";x.font="800 60px 'Noto Sans Arabic',sans-serif";x.fillText(profile.name,540,800);}
+  x.fillStyle="#e0a11c";x.font="700 44px 'Noto Sans Arabic',sans-serif";
+  x.fillText("مراجعة القرآن بطريقة ممتعة",540,1080);
+  x.fillStyle="#d7e8e6";x.font="400 34px 'Noto Sans Arabic',sans-serif";
+  x.fillText("صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي",540,1180);
+  var url=c.toDataURL("image/png");
+  var out=document.getElementById("shareOut");
+  if(out)out.innerHTML='<div class="card" style="text-align:center"><img src="'+url+'" style="width:100%;border-radius:18px">'+
+    '<a class="btn" style="text-decoration:none" href="'+url+'" download="rattel-ward.png">تنزيل البطاقة</a></div>';
+  toast("بطاقتك جاهزة للمشاركة");
+};
+
 /* ===== real shell ===== */
-var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["adhkar","الأذكار"],["report","تقاريري"]];
-var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"]];
+var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["report","تقاريري"],["settings","الإعدادات"]];
+var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"],["mushaf","المصحف"],["rewards","المكافآت"],["settings","الإعدادات"]];
 function renderReal(page){
   var isStudent=profile.role==="student";
   var nav=isStudent?NAV_STUDENT:NAV_TEACHER;
   var html;
-  if(isStudent){
+  if(page==="mushaf")html=mushafPage();
+  else if(page==="notifications")html=notificationsPage();
+  else if(page==="settings")html=settingsPage();
+  else if(page==="about")html=aboutPage();
+  else if(page==="rewards")html=rewardsPage();
+  else if(page==="session")html=sessionPage();
+  else if(page==="mutashabihat")html=mutashabihatPage();
+  else if(page==="admin")html=adminPage();
+  else if(isStudent){
     html=page==="plans"?studentPlans():page==="adhkar"?studentAdhkar():
          page==="report"?studentReport():studentHome();
   }else{
-    html=page==="students"?teacherStudents():page==="newplan"?teacherPlanForm():teacherDash();
+    html=page==="students"?(profile.role==="admin"?adminPage():teacherStudents()):
+         page==="newplan"?teacherPlanForm():teacherDash();
   }
   document.getElementById("realPage").innerHTML='<div class="wrap">'+html+'</div>'+
     '<div class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div>';
@@ -550,6 +995,7 @@ window.realGo=function(page){ if(realMode) renderReal(page); };
 
 /* ===== boot ===== */
 document.addEventListener("DOMContentLoaded",async function(){
+  applySettings();
   showAuth("login");
   if(SB_URL && SB_KEY && await ensureSession()){
     enterReal();
