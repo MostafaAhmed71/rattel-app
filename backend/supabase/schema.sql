@@ -1731,6 +1731,8 @@ GRANT EXECUTE ON FUNCTION public.delete_session_error(UUID) TO authenticated;
 -- (column "teacher_id" does not exist عند register_self_student)
 -- آمن لإعادة التشغيل.
 -- ===========================================================================
+DROP FUNCTION IF EXISTS public.register_self_student(TEXT);
+DROP FUNCTION IF EXISTS public.link_teacher_invite(TEXT);
 CREATE OR REPLACE FUNCTION public.register_self_student(p_name TEXT DEFAULT '')
 RETURNS public.profiles
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -1776,3 +1778,8 @@ BEGIN
     VALUES (v_invite.teacher_id, 'invite', 'ارتبط بك طالب كان يحفظ بنفسه في وضع رفيقي');
     RETURN v_profile;
 END $$;
+
+REVOKE ALL ON FUNCTION public.register_self_student(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.link_teacher_invite(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.register_self_student(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.link_teacher_invite(TEXT) TO authenticated;
