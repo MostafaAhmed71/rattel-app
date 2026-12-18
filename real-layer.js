@@ -91,7 +91,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 6;
+var APP_VERSION_CODE = 7;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -520,10 +520,12 @@ function teacherStudents(){
     var ws=cache.wards.filter(function(w){return w.student_id===s.id;});
     var done=ws.filter(function(w){return w.status==="approved";}).length;
     var req=ws.filter(function(w){return w.status==="requested";}).length;
-    return '<div class="student"><span class="avatar">'+esc((s.name||"ط").charAt(0))+'</span>'+
+    return '<div class="student" style="cursor:pointer" onclick="openStudent(\''+s.id+'\')"><span class="avatar">'+esc((s.name||"ط").charAt(0))+'</span>'+
       '<span class="pinfo"><b>'+esc(s.name||"بدون اسم")+'</b><small>'+
-      (s.role==="teacher"?"معلم":(ar(done)+" وردًا معتمدًا من "+ar(ws.length)+(req?" · "+ar(req)+" بانتظارك":"")))+
-      '</small></span>'+(req?'<span class="pill due">تسميع</span>':"")+'</div>';
+      (s.role==="teacher"?"معلم":(ar(done)+" وردًا معتمدًا من "+ar(ws.length)+(req?" · "+ar(req)+" بانتظارك":"")+
+        '<br>المعلم: '+esc(teacherName(s.teacher_id))))+
+      '</small></span>'+(req?'<span class="pill due">تسميع</span>':"")+
+      '<span class="pill ok">عرض</span></div>';
   }
   var inviteRole=profile.role==="admin"?"teacher":"student";
   return header(profile.role==="admin"?"المستخدمون":"طلابي",
@@ -537,10 +539,19 @@ function teacherStudents(){
       ? '<button class="btn ghost" onclick="realCreateInvite(\'student\')">إنشاء رمز دعوة طالب</button>' : "")+
     '<div id="inviteOut"></div>';
 }
-window.realCreateInvite=async function(role){
+window.realCreateInvite=async function(role,teacherId){
   loading(true);
   try{
-    var token=await rpc("create_invite",{p_role:role});
+    var args={p_role:role};
+    if(role==="student"&&teacherId)args.p_teacher_id=teacherId;
+    var token;
+    try{ token=await rpc("create_invite",args); }
+    catch(e1){
+      if(!args.p_teacher_id)throw e1;
+      /* قاعدة البيانات لم تُحدَّث بعد بدالة المعلم الاختياري: أنشئ الدعوة بدونه ونبّه */
+      token=await rpc("create_invite",{p_role:role});
+      toast("أُنشئت الدعوة، لكن تعيين المعلم يحتاج تحديث قاعدة البيانات أولًا");
+    }
     var out=document.getElementById("inviteOut");
     if(out) out.innerHTML='<div class="card" style="text-align:center"><b style="color:var(--petrol)">رمز الدعوة — صالح ٧ أيام ويُستخدم مرة واحدة</b>'+
       '<div dir="ltr" style="font-size:20px;font-weight:800;letter-spacing:1px;margin:12px 0;word-break:break-all">'+esc(token)+'</div>'+
@@ -941,21 +952,163 @@ function notificationsPage(){
     '<div style="display:flex;flex-direction:column;gap:9px">'+notifList()+'</div>';
 }
 
+
+/* ===== تعيين المعلم وشاشة الطالب ===== */
+function allTeachers(){
+  var src=(cache.profiles&&cache.profiles.length)?cache.profiles:cache.students;
+  return src.filter(function(u){return u.role==="teacher";});
+}
+function teacherName(id){
+  if(!id)return "بدون معلم";
+  if(profile&&id===profile.id)return profile.name||"أنا";
+  var src=(cache.profiles||[]).concat(cache.students||[]);
+  var t=src.filter(function(u){return u.id===id;})[0];
+  return t?(t.name||"معلم"):"معلم";
+}
+var SELECT_STYLE="width:100%;margin-top:6px;padding:12px;border-radius:14px;border:2px solid var(--line);"+
+  "background:var(--card);color:var(--ink);font-family:inherit;font-weight:700;font-size:15px";
+function assignTeacherSelect(s){
+  if(!profile||profile.role!=="admin"||s.role!=="student")return "";
+  var opts='<option value=""'+(!s.teacher_id?" selected":"")+'>بدون معلم</option>'+
+    allTeachers().map(function(t){
+      return '<option value="'+t.id+'"'+(s.teacher_id===t.id?" selected":"")+'>'+esc(t.name||"معلم")+'</option>';
+    }).join("");
+  return '<label style="display:block;margin-top:10px;font-size:13.5px;font-weight:800;color:var(--petrol)" '+
+    'onclick="event.stopPropagation()">تعيين معلم'+
+    '<select style="'+SELECT_STYLE+'" onclick="event.stopPropagation()" '+
+    'onchange="assignTeacher(\''+s.id+'\',this.value)">'+opts+'</select></label>';
+}
+window.assignTeacher=async function(studentId,teacherId){
+  loading(true);
+  try{
+    await sbFetch("/rest/v1/profiles?id=eq."+studentId,
+      {method:"PATCH",prefer:"return=minimal",body:{teacher_id:teacherId||null}});
+    [cache.students,cache.profiles].forEach(function(list){
+      (list||[]).forEach(function(u){if(u.id===studentId)u.teacher_id=teacherId||null;});
+    });
+    if(studentDetail.data&&studentDetail.data.profile&&studentDetail.data.profile.id===studentId)
+      studentDetail.data.profile.teacher_id=teacherId||null;
+    toast(teacherId?("عُيّن الطالب لمعلمه: "+teacherName(teacherId)):"أُلغي تعيين معلم الطالب");
+    renderReal(window.__rattelPage||"students");
+  }catch(e){ toast(netErr(e)); renderReal(window.__rattelPage||"students"); }
+  loading(false);
+};
+var studentDetail={id:null,data:null};
+window.openStudent=async function(id){
+  buzz(12);
+  studentDetail={id:id,data:null};
+  renderReal("student");
+  loading(true);
+  try{
+    var results=await Promise.all([
+      select("profiles","select=*&id=eq."+id),
+      select("plans","select=*&student_id=eq."+id+"&order=created_at").catch(function(){return [];}),
+      select("wards","select=*&student_id=eq."+id+"&order=due_on.desc,seq.desc&limit=500").catch(function(){return [];}),
+      select("errors","select=*&student_id=eq."+id+"&order=created_at.desc&limit=300").catch(function(){return [];}),
+      select("rewards","select=*&student_id=eq."+id+"&order=week_start.desc&limit=100").catch(function(){return [];})
+    ]);
+    if(studentDetail.id!==id){loading(false);return;}
+    studentDetail.data={profile:(results[0]&&results[0][0])||null,
+      plans:results[1]||[],wards:results[2]||[],errors:results[3]||[],rewards:results[4]||[]};
+  }catch(e){
+    toast(netErr(e));
+    studentDetail.data={profile:null,plans:[],wards:[],errors:[],rewards:[]};
+  }
+  loading(false);
+  if(window.__rattelPage==="student")renderReal("student");
+};
+function studentDetailPage(){
+  var back='<button class="btn ghost" style="margin-top:0" onclick="realGo(\'students\')">رجوع إلى الطلاب</button>';
+  var d=studentDetail.data;
+  if(!d)return header("شاشة الطالب","جارٍ جلب بيانات الطالب…")+back+emptyBox("جارٍ التحميل…");
+  var s=d.profile;
+  if(!s)return header("شاشة الطالب","")+back+emptyBox("تعذر جلب بيانات هذا الطالب، أو لا صلاحية لعرضه.");
+  var wards=d.wards,errs=d.errors;
+  var done=wards.filter(function(w){return w.status==="approved";}).length;
+  var remaining=wards.length-done;
+  var openErr=errs.filter(function(e){return e.status==="open";}).length;
+  var correctedErr=errs.filter(function(e){return e.status==="corrected";}).length;
+  var approvedErr=errs.filter(function(e){return e.status==="approved";}).length;
+  var planRows=["basic_review","new_memorization","far_review"].map(function(t){
+    var plan=d.plans.filter(function(p){return p.type===t&&p.status==="active";})[0]||
+             d.plans.filter(function(p){return p.type===t;})[0];
+    if(!plan)return '<div class="student"><span class="pinfo"><b>'+esc(PLAN_NAMES[t])+'</b><small>'+
+      (t==="far_review"?"لم تُفعَّل بعد":"لا خطة بعد")+'</small></span><span class="pill lock">لا خطة</span></div>';
+    var ws=wards.filter(function(w){return w.plan_id===plan.id;});
+    var pd=ws.filter(function(w){return w.status==="approved";}).length;
+    var pct=ws.length?Math.round(pd*100/ws.length):0;
+    var cur=ws.filter(function(w){return w.status!=="approved";})
+      .sort(function(a,b){return a.seq-b.seq;})[0];
+    return '<div class="student"><span class="ringwrap">'+ring(pct,t==="basic_review"?"#0b4a4e":"#e0a11c")+'</span>'+
+      '<span class="pinfo"><b>'+esc(PLAN_NAMES[t])+'</b><small>الصفحات '+ar(plan.page_from)+'–'+ar(plan.page_to)+
+      ' · أنجز '+ar(pd)+' من '+ar(ws.length)+' وردًا'+
+      (plan.status!=="active"?' · '+esc(plan.status):"")+'</small>'+
+      '<span class="bar"><i style="width:'+pct+'%"></i></span></span>'+
+      (cur?pillFor(cur.status):'<span class="pill ok">مكتملة</span>')+'</div>';
+  }).join("");
+  var wardRows=wards.length?wards.slice(0,8).map(function(w){
+    var plan=d.plans.filter(function(p){return p.id===w.plan_id;})[0];
+    return '<div class="student"><span class="avatar">'+ar(w.seq)+'</span>'+
+      '<span class="pinfo"><b>'+esc(plan?PLAN_NAMES[plan.type]:"ورد")+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)+'</b>'+
+      '<small>الاستحقاق '+esc(w.due_on)+'</small></span>'+pillFor(w.status)+'</div>';
+  }).join(""):emptyBox("لا أوراد بعد.");
+  var errRows=errs.length?errs.slice(0,8).map(function(e){
+    var st=e.status==="open"?"مفتوح":e.status==="corrected"?"مصحح بانتظار المعلم":"اعتُمد تصحيحه";
+    return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
+      '<small>سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+'</small></span>'+
+      '<span class="pill '+(e.status==="approved"?"ok":"due")+'">'+st+'</span></div>';
+  }).join(""):emptyBox("لا أخطاء مسجلة.");
+  var rewardRows=d.rewards.length?d.rewards.map(function(r){
+    return '<div class="student"><span class="pinfo"><b>'+esc(r.title)+'</b><small>'+
+      esc(r.description||"")+' · أسبوع '+esc(r.week_start)+'</small></span>'+
+      '<span class="pill '+(r.status==="given"?"ok":"due")+'">'+
+      (r.status==="given"?"مُنحت":r.status==="earned"?"مستحقة":"قيد التحقيق")+'</span></div>';
+  }).join(""):emptyBox("لا مكافآت بعد.");
+  return header(s.name||"طالب","شاشة الطالب")+back+
+    '<div class="card"><div style="display:flex;align-items:center;gap:13px">'+
+    '<span class="avatar">'+esc((s.name||"ط").charAt(0))+'</span>'+
+    '<span class="pinfo"><b style="font-size:19px">'+esc(s.name||"بدون اسم")+'</b><small>المعلم: '+
+    esc(teacherName(s.teacher_id))+' · '+(s.is_active===false?"الحساب موقوف":"الحساب مفعّل")+'</small></span></div>'+
+    assignTeacherSelect(s)+'</div>'+
+    '<div class="stats"><div class="stat"><b>'+ar(done)+'</b><small>ورد معتمد</small></div>'+
+    '<div class="stat hot"><b>'+ar(remaining)+'</b><small>ورد متبقٍ</small></div>'+
+    '<div class="stat hot"><b>'+ar(openErr)+'</b><small>خطأ مفتوح</small></div></div>'+
+    '<div class="sec"><h2>الخطط الثلاث</h2></div>'+
+    '<div style="display:flex;flex-direction:column;gap:11px">'+planRows+'</div>'+
+    '<div class="sec"><h2>آخر الأوراد</h2></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+wardRows+'</div>'+
+    '<div class="sec"><h2>الأخطاء</h2><span>مفتوحة '+ar(openErr)+' · مصححة '+ar(correctedErr)+' · معتمدة '+ar(approvedErr)+'</span></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+errRows+'</div>'+
+    '<div class="sec"><h2>المكافآت</h2></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+rewardRows+'</div>'+
+    '<div class="card"><b style="color:var(--petrol)">ملخص التقرير</b>'+
+    '<p style="line-height:2;margin:8px 0 0">معتمد '+ar(done)+' وردًا · متبقٍ '+ar(remaining)+
+    ' · أخطاء مفتوحة '+ar(openErr)+' ومصححة '+ar(correctedErr)+' ومعتمدة '+ar(approvedErr)+'</p></div>';
+}
+
 /* ===== لوحة المدير ===== */
 function adminPage(){
   var users=cache.profiles&&cache.profiles.length?cache.profiles:cache.students;
   var roleNames={admin:"مدير المنصة",teacher:"معلم",student:"طالب"};
+  var teacherOpts='<option value="">بدون معلم</option>'+allTeachers().map(function(t){
+    return '<option value="'+t.id+'">'+esc(t.name||"معلم")+'</option>';}).join("");
   return header("إدارة المنصة",ar(users.length)+" مستخدمًا")+
-    '<div style="display:flex;flex-direction:column;gap:9px">'+
+    '<div style="display:flex;flex-direction:column;gap:11px">'+
     users.map(function(u){
-      return '<div class="student"><span class="avatar">'+esc((u.name||"؟").charAt(0))+'</span>'+
+      var isStudent=u.role==="student";
+      return '<div class="student"'+(isStudent?' style="cursor:pointer" onclick="openStudent(\''+u.id+'\')"':"")+'>'+
+      '<span class="avatar">'+esc((u.name||"؟").charAt(0))+'</span>'+
       '<span class="pinfo"><b>'+esc(u.name||"بدون اسم")+'</b><small>'+esc(roleNames[u.role]||u.role)+
-      (u.is_active===false?" · موقوف":" · مفعّل")+'</small></span>'+
-      (u.id!==profile.id?'<button class="pill '+(u.is_active===false?"ok":"due")+'" onclick="toggleUser(\''+u.id+'\','+(u.is_active===false?"true":"false")+')">'+
+      (u.is_active===false?" · موقوف":" · مفعّل")+
+      (isStudent?'<br>المعلم: '+esc(teacherName(u.teacher_id)):"")+'</small>'+
+      assignTeacherSelect(u)+'</span>'+
+      (isStudent?'<span class="pill ok">عرض</span>':"")+
+      (u.id!==profile.id?'<button class="pill '+(u.is_active===false?"ok":"due")+'" onclick="event.stopPropagation();toggleUser(\''+u.id+'\','+(u.is_active===false?"true":"false")+')">'+
         (u.is_active===false?"تفعيل":"إيقاف")+'</button>':"")+'</div>';
     }).join("")+'</div>'+
     '<button class="btn petrol" onclick="realCreateInvite(\'teacher\')">إنشاء رمز دعوة معلم</button>'+
-    '<button class="btn ghost" onclick="realCreateInvite(\'student\')">إنشاء رمز دعوة طالب</button>'+
+    '<div class="card form"><label>معلم الطالب المدعو (اختياري)<select id="inviteTeacher">'+teacherOpts+'</select></label>'+
+    '<button class="btn ghost" style="margin-top:0" onclick="realCreateInvite(\'student\',document.getElementById(\'inviteTeacher\').value)">إنشاء رمز دعوة طالب</button></div>'+
     '<div id="inviteOut"></div>';
 }
 window.toggleUser=async function(id,activate){
@@ -1086,6 +1239,7 @@ function renderReal(page){
   else if(page==="session")html=sessionPage();
   else if(page==="mutashabihat")html=mutashabihatPage();
   else if(page==="admin")html=adminPage();
+  else if(page==="student")html=studentDetailPage();
   else if(isStudent){
     html=page==="plans"?studentPlans():page==="adhkar"?studentAdhkar():
          page==="report"?studentReport():studentHome();
@@ -1097,11 +1251,11 @@ function renderReal(page){
     '<div class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div>';
   var navEl=document.getElementById("realNav");
   navEl.innerHTML='<span class="nav-ind"></span>'+nav.map(function(n){
-    return '<button class="'+(page===n[0]?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
+    return '<button class="'+((page===n[0]||(page==="student"&&n[0]==="students"))?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
   }).join("");
   requestAnimationFrame(function(){
     var ind=navEl.querySelector(".nav-ind");
-    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page) activeIdx=i; });
+    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||(page==="student"&&n[0]==="students")) activeIdx=i; });
     if(ind){ind.style.width="calc((100% - 14px - "+((nav.length-1)*2)+"px) / "+nav.length+")";
       ind.style.transform="translateX(calc("+((nav.length-1-activeIdx))+" * (100% + 2px)))";}
   });

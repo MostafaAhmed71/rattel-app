@@ -304,7 +304,8 @@ CREATE POLICY adhkar_write ON public.adhkar_progress FOR ALL TO authenticated
 -- ===========================================================================
 
 -- إنشاء دعوة: يرجع الرمز الخام مرة واحدة فقط.
-CREATE OR REPLACE FUNCTION public.create_invite(p_role TEXT)
+DROP FUNCTION IF EXISTS public.create_invite(TEXT);
+CREATE OR REPLACE FUNCTION public.create_invite(p_role TEXT, p_teacher_id UUID DEFAULT NULL)
 RETURNS TEXT
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
 DECLARE
@@ -324,10 +325,20 @@ BEGIN
     IF p_role NOT IN ('teacher', 'student') THEN
         RAISE EXCEPTION 'دور الدعوة غير صحيح';
     END IF;
+    IF p_teacher_id IS NOT NULL THEN
+        IF p_role <> 'student' OR v_me.role <> 'admin' THEN
+            RAISE EXCEPTION 'اختيار معلم الطالب المدعو للمدير فقط';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.profiles
+                       WHERE id = p_teacher_id AND role = 'teacher' AND is_active) THEN
+            RAISE EXCEPTION 'المعلم المختار غير موجود أو موقوف';
+        END IF;
+    END IF;
     v_token := encode(gen_random_bytes(24), 'hex');
     INSERT INTO public.invites (token_hash, role, teacher_id, created_by)
     VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_role,
-            CASE WHEN p_role = 'student' AND v_me.role = 'teacher' THEN v_me.id END,
+            CASE WHEN p_role = 'student' AND v_me.role = 'teacher' THEN v_me.id
+                 WHEN p_role = 'student' THEN p_teacher_id END,
             v_me.id);
     RETURN v_token;
 END $$;
@@ -564,7 +575,7 @@ BEGIN
 END $$;
 
 -- التنفيذ للمسجلين فقط، لا للزوار.
-REVOKE ALL ON FUNCTION public.create_invite(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_invite(TEXT, UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.claim_invite(TEXT, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.create_plan_with_wards(UUID, TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.request_ward(UUID, TEXT) FROM PUBLIC, anon;
@@ -572,7 +583,7 @@ REVOKE ALL ON FUNCTION public.approve_ward(UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.repeat_ward(UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.correct_error(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.approve_error_correction(UUID) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_invite(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_invite(TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_invite(TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_plan_with_wards(UUID, TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.request_ward(UUID, TEXT) TO authenticated;
@@ -717,3 +728,48 @@ CREATE POLICY releases_admin_delete ON storage.objects FOR DELETE TO authenticat
 
 -- إصلاح: دعوة طالب من المدير دون معلم محدد مسموحة (يُسند المعلم لاحقًا)
 ALTER TABLE public.invites DROP CONSTRAINT IF EXISTS invites_check;
+
+-- ===========================================================================
+-- تعيين معلم اختياري عند إنشاء دعوة طالب من المدير
+-- (قسم مستقل آمن لإعادة التشغيل؛ يكفي تشغيله وحده على مشروع قائم)
+-- ===========================================================================
+DROP FUNCTION IF EXISTS public.create_invite(TEXT);
+CREATE OR REPLACE FUNCTION public.create_invite(p_role TEXT, p_teacher_id UUID DEFAULT NULL)
+RETURNS TEXT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+    v_me public.profiles%ROWTYPE;
+    v_token TEXT;
+BEGIN
+    SELECT * INTO v_me FROM public.profiles WHERE id = auth.uid();
+    IF NOT FOUND OR NOT v_me.is_active THEN
+        RAISE EXCEPTION 'حسابك غير مهيأ بعد';
+    END IF;
+    IF p_role = 'teacher' AND v_me.role <> 'admin' THEN
+        RAISE EXCEPTION 'دعوة المعلم من المدير فقط';
+    END IF;
+    IF p_role = 'student' AND v_me.role NOT IN ('teacher', 'admin') THEN
+        RAISE EXCEPTION 'دعوة الطالب من المعلم أو المدير فقط';
+    END IF;
+    IF p_role NOT IN ('teacher', 'student') THEN
+        RAISE EXCEPTION 'دور الدعوة غير صحيح';
+    END IF;
+    IF p_teacher_id IS NOT NULL THEN
+        IF p_role <> 'student' OR v_me.role <> 'admin' THEN
+            RAISE EXCEPTION 'اختيار معلم الطالب المدعو للمدير فقط';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.profiles
+                       WHERE id = p_teacher_id AND role = 'teacher' AND is_active) THEN
+            RAISE EXCEPTION 'المعلم المختار غير موجود أو موقوف';
+        END IF;
+    END IF;
+    v_token := encode(gen_random_bytes(24), 'hex');
+    INSERT INTO public.invites (token_hash, role, teacher_id, created_by)
+    VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_role,
+            CASE WHEN p_role = 'student' AND v_me.role = 'teacher' THEN v_me.id
+                 WHEN p_role = 'student' THEN p_teacher_id END,
+            v_me.id);
+    RETURN v_token;
+END $$;
+REVOKE ALL ON FUNCTION public.create_invite(TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_invite(TEXT, UUID) TO authenticated;
