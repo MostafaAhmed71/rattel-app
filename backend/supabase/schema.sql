@@ -2621,3 +2621,92 @@ GRANT EXECUTE ON FUNCTION public.rattel_admin_approve_link_request(UUID, UUID) T
 GRANT EXECUTE ON FUNCTION public.rattel_admin_reject_link_request(UUID) TO authenticated;
 GRANT SELECT ON public.rafiqi_link_requests TO authenticated;
 NOTIFY pgrst, 'reload schema';
+
+
+-- ===========================================================================
+-- المدير معلم أيضًا: يستطيع المدير اختيار نفسه معلمًا لطالب مدعو، وربط
+-- طالب رفيقي بنفسه من طلبات الارتباط. لا قيد على profiles/invites يمنع
+-- teacher_id لمدير (التحقق كان داخل الدالتين فقط: role='teacher').
+-- آمن لإعادة التشغيل.
+-- ===========================================================================
+CREATE OR REPLACE FUNCTION public.create_invite(p_role TEXT, p_teacher_id UUID DEFAULT NULL)
+RETURNS TEXT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+    v_me public.profiles%ROWTYPE;
+    v_token TEXT;
+BEGIN
+    SELECT * INTO v_me FROM public.profiles WHERE id = auth.uid();
+    IF NOT FOUND OR NOT v_me.is_active THEN
+        RAISE EXCEPTION 'حسابك غير مهيأ بعد';
+    END IF;
+    IF p_role = 'teacher' AND v_me.role <> 'admin' THEN
+        RAISE EXCEPTION 'دعوة المعلم من المدير فقط';
+    END IF;
+    IF p_role = 'student' AND v_me.role NOT IN ('teacher', 'admin') THEN
+        RAISE EXCEPTION 'دعوة الطالب من المعلم أو المدير فقط';
+    END IF;
+    IF p_role NOT IN ('teacher', 'student') THEN
+        RAISE EXCEPTION 'دور الدعوة غير صحيح';
+    END IF;
+    IF p_teacher_id IS NOT NULL THEN
+        IF p_role <> 'student' OR v_me.role <> 'admin' THEN
+            RAISE EXCEPTION 'اختيار معلم الطالب المدعو للمدير فقط';
+        END IF;
+        IF NOT EXISTS (SELECT 1 FROM public.profiles
+                       WHERE id = p_teacher_id AND role IN ('teacher','admin') AND is_active) THEN
+            RAISE EXCEPTION 'المعلم المختار غير موجود أو موقوف';
+        END IF;
+    END IF;
+    v_token := encode(gen_random_bytes(24), 'hex');
+    INSERT INTO public.invites (token_hash, role, teacher_id, created_by)
+    VALUES (encode(digest(v_token, 'sha256'), 'hex'), p_role,
+            CASE WHEN p_role = 'student' AND v_me.role = 'teacher' THEN v_me.id
+                 WHEN p_role = 'student' THEN p_teacher_id END,
+            v_me.id);
+    RETURN v_token;
+END $$;
+REVOKE ALL ON FUNCTION public.create_invite(TEXT, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_invite(TEXT, UUID) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.rattel_admin_approve_link_request(
+    p_request_id UUID, p_teacher_id UUID)
+RETURNS public.rafiqi_link_requests
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE v_req public.rafiqi_link_requests%ROWTYPE; v_teacher_name TEXT;
+BEGIN
+    IF NOT public.is_admin() THEN RAISE EXCEPTION 'الربط لمدير النظام فقط'; END IF;
+    SELECT * INTO v_req FROM public.rafiqi_link_requests
+     WHERE id = p_request_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'طلب الارتباط غير موجود'; END IF;
+    IF v_req.status <> 'pending' THEN RAISE EXCEPTION 'الطلب ليس معلقًا'; END IF;
+    SELECT name INTO v_teacher_name FROM public.profiles
+     WHERE id = p_teacher_id AND role IN ('teacher','admin') AND is_active;
+    IF NOT FOUND THEN RAISE EXCEPTION 'اختر معلمًا مفعّلًا'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.profiles
+                    WHERE id = v_req.student_id AND role = 'student'
+                      AND self_mode AND teacher_id IS NULL) THEN
+        RAISE EXCEPTION 'الطالب لم يعد في وضع رفيقي';
+    END IF;
+    PERFORM set_config('rattel.allow_profile_guard', '1', TRUE);
+    UPDATE public.profiles
+       SET teacher_id = p_teacher_id, self_mode = FALSE
+     WHERE id = v_req.student_id;
+    PERFORM set_config('rattel.allow_profile_guard', '', TRUE);
+    UPDATE public.rafiqi_link_requests
+       SET status = 'approved', teacher_id = p_teacher_id,
+           decided_by = auth.uid(), decided_at = now()
+     WHERE id = p_request_id RETURNING * INTO v_req;
+    INSERT INTO public.notifications (user_id, type, title, body)
+    VALUES (v_req.student_id, 'link_approved', 'ارتبطت بمعلمك',
+            'أصبح معلمك: ' || COALESCE(v_teacher_name, 'معلمك') ||
+            '. تقدمك وخططك كما هي، وقرار اعتماد الأوراد له من الآن.');
+    INSERT INTO public.notifications (user_id, type, title, body)
+    VALUES (p_teacher_id, 'link_approved', 'طالب جديد ارتبط بك',
+            COALESCE(v_req.student_name, 'طالب') || ' أصبح من طلابك بقرار مدير النظام.');
+    RETURN v_req;
+END $$;
+REVOKE ALL ON FUNCTION public.rattel_admin_approve_link_request(UUID, UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rattel_admin_approve_link_request(UUID, UUID) TO authenticated;
+NOTIFY pgrst, 'reload schema';

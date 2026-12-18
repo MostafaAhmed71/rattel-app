@@ -41,10 +41,12 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingWebPermission;
     private static final int MIC_PERMISSION_REQUEST = 1;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 2;
+    private static final int CAMERA_PERMISSION_REQUEST = 3;
     private static final String NOTIFICATION_CHANNEL_ID = "rattel_updates";
     private static int nextNotificationId = 1000;
     private long updateDownloadId = -1;
     private String pendingNotificationDestination = "";
+    private String pendingInviteCode = "";
     private BroadcastReceiver downloadReceiver;
     private String cachedFontBase64;
 
@@ -78,6 +80,7 @@ public class MainActivity extends Activity {
         webView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         setContentView(webView);
         captureNotificationDestination(getIntent());
+        captureInviteCode(getIntent());
         webView.loadUrl("file:///android_asset/index.html");
     }
 
@@ -86,7 +89,9 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         captureNotificationDestination(intent);
+        captureInviteCode(intent);
         deliverNotificationDestination();
+        deliverInviteCode();
     }
 
     private void captureNotificationDestination(Intent intent) {
@@ -117,6 +122,34 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void captureInviteCode(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null || !"rattel".equals(data.getScheme())
+                || !"invite".equals(data.getHost())) return;
+        String code = data.getQueryParameter("code");
+        if (code == null || code.trim().isEmpty()) {
+            String path = data.getLastPathSegment();
+            code = path == null ? "" : path;
+        }
+        if (code != null && !code.trim().isEmpty()) pendingInviteCode = code.trim();
+    }
+
+    private void deliverInviteCode() {
+        if (webView == null || pendingInviteCode.isEmpty()) return;
+        String code = pendingInviteCode;
+        String script = "!!(window.__rattelInviteCode && " +
+                "(window.__rattelInviteCode(" + JSONObject.quote(code) + "), true));";
+        webView.evaluateJavascript(script, value -> {
+            if ("true".equals(value)) pendingInviteCode = "";
+        });
+    }
+
+    private boolean hasCameraPermission() {
+        return checkSelfPermission(Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
     private boolean hasMicPermission() {
         return checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 == PackageManager.PERMISSION_GRANTED;
@@ -124,8 +157,17 @@ public class MainActivity extends Activity {
 
     private void handleWebPermissionRequest(PermissionRequest request) {
         boolean wantsAudio = false;
+        boolean wantsVideo = false;
         for (String resource : request.getResources()) {
             if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) wantsAudio = true;
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) wantsVideo = true;
+        }
+        if (wantsVideo && !hasCameraPermission()) {
+            if (pendingWebPermission != null) pendingWebPermission.deny();
+            pendingWebPermission = request;
+            requestPermissions(new String[]{Manifest.permission.CAMERA},
+                    CAMERA_PERMISSION_REQUEST);
+            return;
         }
         if (wantsAudio && !hasMicPermission()) {
             /* Chromium يرفض الالتقاط إن مُنح مورد WebView قبل صلاحية أندرويد؛
@@ -143,10 +185,14 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != MIC_PERMISSION_REQUEST || pendingWebPermission == null) return;
+        if ((requestCode != MIC_PERMISSION_REQUEST
+                && requestCode != CAMERA_PERMISSION_REQUEST)
+                || pendingWebPermission == null) return;
         PermissionRequest request = pendingWebPermission;
         pendingWebPermission = null;
-        if (hasMicPermission()) {
+        boolean ok = requestCode == CAMERA_PERMISSION_REQUEST
+                ? hasCameraPermission() : hasMicPermission();
+        if (ok) {
             request.grant(request.getResources());
         } else {
             request.deny();
@@ -435,6 +481,28 @@ public class MainActivity extends Activity {
                                          final String notificationId) {
             runOnUiThread(() -> showSystemNotification(
                     title, body, type, wardId, planId, rewardId, notificationId));
+        }
+
+        @JavascriptInterface
+        public String consumeInviteCode() {
+            String code = pendingInviteCode;
+            pendingInviteCode = "";
+            return code;
+        }
+
+        /* مشاركة أندرويد الأصلية: واتساب/تيليجرام وكل تطبيقات المشاركة */
+        @JavascriptInterface
+        public void shareText(final String title, final String text) {
+            runOnUiThread(() -> {
+                try {
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType("text/plain");
+                    send.putExtra(Intent.EXTRA_SUBJECT, title == null ? "" : title);
+                    send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                    startActivity(Intent.createChooser(send,
+                            title == null || title.isEmpty() ? "مشاركة" : title));
+                } catch (Exception ignored) {}
+            });
         }
 
         @JavascriptInterface
