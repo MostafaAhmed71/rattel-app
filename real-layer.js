@@ -211,6 +211,7 @@ function applyInviteCode(code){
     toast("وصلتك دعوة برمز: "+code+" — أنت مسجل دخولك بالفعل، فلم نغيّر جلستك");
     return true;
   }
+  obHide(true);
   var splash=document.getElementById("splash");
   if(splash){ splash.style.display=""; splash.classList.add("active"); }
   var ui=document.getElementById("realUI"); if(ui)ui.style.display="none";
@@ -294,8 +295,62 @@ window.showAuth=function(tab){
     var el=document.getElementById("auth-"+t); if(el) el.style.display=(t===tab)?"flex":"none";
     var b=document.getElementById("authtab-"+t); if(b) b.classList.toggle("on",t===tab);
   });
+  /* رأس الشاشة يتبع النموذج المعروض */
+  var head=document.querySelector("#splash .au-head");
+  if(head)head.style.display=(tab==="login")?"":"none";
+  var sp=document.getElementById("splash"); if(sp)sp.scrollTop=0;
   authMsg("");
 };
+/* إظهار/إخفاء كلمة السر */
+window.togglePw=function(id,btn){
+  var el=document.getElementById(id); if(!el)return;
+  var show=el.type==="password"; el.type=show?"text":"password";
+  if(btn){ btn.textContent=show?"إخفاء":"إظهار"; btn.setAttribute("aria-label",show?"إخفاء كلمة السر":"إظهار كلمة السر"); }
+};
+/* ===== سبلاش الإطلاق + الترحيب أول تشغيل ===== */
+var ONBOARD_KEY="rattel_onboarded_v1";
+function hideLaunch(){
+  var l=document.getElementById("launch"); if(!l||l.classList.contains("gone"))return;
+  l.classList.add("gone"); setTimeout(function(){ if(l.parentNode)l.parentNode.removeChild(l); },600);
+}
+function obSeen(){ try{ return localStorage.getItem(ONBOARD_KEY)==="1"; }catch(e){ return true; } }
+function obShow(){
+  var ob=document.getElementById("onboard"), sp=document.getElementById("splash");
+  if(!ob)return;
+  if(sp){ sp.classList.remove("active"); }
+  ob.classList.add("active");
+  var tr=document.getElementById("obTrack");
+  if(tr&&!tr.dataset.bound){
+    tr.dataset.bound="1";
+    tr.addEventListener("scroll",function(){ obSync(); },{passive:true});
+  }
+  obSync();
+}
+function obHide(markSeen){
+  var ob=document.getElementById("onboard"); if(!ob||!ob.classList.contains("active"))return;
+  if(markSeen){ try{ localStorage.setItem(ONBOARD_KEY,"1"); }catch(e){} }
+  ob.classList.remove("active");
+  var sp=document.getElementById("splash"); if(sp){ sp.style.display=""; sp.classList.add("active"); }
+}
+function obIndex(){
+  var tr=document.getElementById("obTrack"); if(!tr)return 0;
+  var w=tr.clientWidth||1;
+  return Math.round(Math.abs(tr.scrollLeft)/w);
+}
+function obSync(){
+  var i=obIndex(), n=document.querySelectorAll("#obTrack .ob-slide").length;
+  document.querySelectorAll("#obDots i").forEach(function(d,k){ d.classList.toggle("on",k===i); });
+  var b=document.getElementById("obNext"); if(b)b.textContent=(i>=n-1)?"ابدأ الآن":"التالي";
+}
+window.obNext=function(){
+  var tr=document.getElementById("obTrack"); if(!tr)return;
+  var i=obIndex(), n=tr.querySelectorAll(".ob-slide").length;
+  if(i>=n-1){ obFinish(); return; }
+  var slide=tr.querySelectorAll(".ob-slide")[i+1];
+  if(slide)slide.scrollIntoView({behavior:"smooth",block:"nearest",inline:"start"});
+  setTimeout(obSync,420);
+};
+window.obFinish=function(){ obHide(true); showAuth("login"); };
 function val(id){ var el=document.getElementById(id); return el?el.value.trim():""; }
 window.doLogin=async function(){
   var email=val("loginEmail"), pass=document.getElementById("loginPass").value;
@@ -371,6 +426,7 @@ window.doLogout=async function(){
   cleanupSelfReview();
   loading(true);
   try{ await sbFetch("/auth/v1/logout",{method:"POST",body:{}}); }catch(e){}
+  try{ rtStop(); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
   var ln=document.getElementById("liveNotif"); if(ln)ln.remove();
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
@@ -411,6 +467,7 @@ window.enterReal=async function(){
     await loadRealData();
     lastSyncAt=Date.now(); lastSyncError="";
     seedLiveNotifications();
+    rtEnsure();
     try{ if(window.Android&&Android.requestNotificationPermission)Android.requestNotificationPermission(); }catch(e){}
     renderReal(profile.role==="student"?"home":"dash");
     consumeAndroidNotificationDestination();
@@ -423,11 +480,37 @@ window.enterReal=async function(){
 };
 async function loadRealData(){
   /* بناء نسخة جديدة ثم استبدالها دفعة واحدة حتى لا تفرغ الشاشة إن فشل جلب أثناء التحديث الحي */
-  var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[],liveSessions:[],linkRequests:[]};
+  var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[],liveSessions:[],linkRequests:[],wardCounts:null};
+  var goHomeAfterLoad=false;
+  /* تحديث الملف الشخصي نفسه: الربط بمعلم/تغيير المعلم/وضع رفيقي يظهر دون إعادة فتح التطبيق */
+  try{
+    var me=await select("profiles","select=*&id=eq."+profile.id);
+    if(me&&me[0]){
+      var wasSelf=isSelfMode(), oldTeacher=profile.teacher_id||null;
+      Object.assign(profile,me[0]);
+      /* رفيقي ارتبط بمعلم: يصبح طالبًا عاديًا في كل الشاشات من هذه اللحظة */
+      if(wasSelf&&!isSelfMode()){
+        try{ if(typeof cleanupSelfReview==="function"&&window.__rattelPage==="selfreview")cleanupSelfReview(); }catch(e){}
+        if(window.__rattelPage==="selfreview"||window.__rattelPage==="newplan")goHomeAfterLoad=true;
+        toast("ارتبطت بمعلمك: التسميع والاعتماد من الآن معه");
+      }else if(oldTeacher&&profile.teacher_id&&oldTeacher!==profile.teacher_id){
+        toast("تغيّر معلمك");
+      }
+    }
+  }catch(e){}
   next.notifications=await select("notifications","select=*&user_id=eq."+profile.id+"&order=created_at.desc&limit=30")||[];
-  try{next.errors=await select("errors","select=*&order=created_at.desc&limit=300")||[];}catch(e){next.errors=cache.errors||[];}
+  try{
+    /* الأخطاء المفتوحة/المصحَّحة كاملة دائمًا (تحجب الاعتماد)، ثم أحدث ٣٠٠ للسجل */
+    var errParts=await Promise.all([
+      select("errors","select=*&status=in.(open,corrected)&order=created_at.desc&limit=1000"),
+      select("errors","select=*&order=created_at.desc&limit=300")
+    ]);
+    next.errors=mergeById(errParts[0],errParts[1]);
+  }catch(e){next.errors=cache.errors||[];}
   try{next.rewards=await select("rewards","select=*&order=week_start.desc&limit=100")||[];}catch(e){next.rewards=cache.rewards||[];}
-  try{next.liveSessions=await select("live_sessions","select=*&status=in.(waiting,active)&order=created_at.desc&limit=20")||[];}catch(e){next.liveSessions=cache.liveSessions||[];}
+  /* إغلاق الجلسات المباشرة المعلقة في الخادم قبل قراءتها (صامت قبل تنفيذ قسمها) */
+  try{ await rpc("expire_live_sessions",{}); }catch(e){}
+  try{next.liveSessions=freshLiveSessions(await select("live_sessions","select=*&status=in.(waiting,active)&order=created_at.desc&limit=20")||[]);}catch(e){next.liveSessions=freshLiveSessions(cache.liveSessions||[]);}
   try{next.linkRequests=await select("rafiqi_link_requests","select=*&order=created_at.desc&limit=50")||[];}catch(e){next.linkRequests=cache.linkRequests||[];}
   if(profile.role==="student"){
     next.plans=await select("plans","select=*&student_id=eq."+profile.id+"&status=eq.active&order=created_at")||[];
@@ -440,11 +523,32 @@ async function loadRealData(){
       : "select=*&teacher_id=eq."+profile.id+"&role=eq.student&order=name";
     next.students=await select("profiles",q)||[];
     if(profile.role==="admin") next.profiles=next.students;
-    next.wards=await select("wards","select=*&order=requested_at.asc.nullslast,due_on.asc&limit=300")||[];
-    next.plans=await select("plans","select=*&status=eq.active&order=created_at&limit=300")||[];
+    /* الأوراد المفتوحة كاملة دائمًا حتى لا يختفي طلب جديد خلف سجل المعتمد،
+       ثم أحدث المعتمد (للدرجات) وأحدث التسجيلات الصوتية */
+    var wardParts=await Promise.all([
+      select("wards","select=*&status=in.(ready,requested,needs_repeat)&order=requested_at.asc.nullslast,due_on.asc&limit=1000"),
+      select("wards","select=*&status=eq.approved&order=decided_at.desc.nullslast&limit=300").catch(function(){return [];}),
+      select("wards","select=*&audio_path=not.is.null&order=audio_sent_at.desc.nullslast&limit=100").catch(function(){return [];})
+    ]);
+    next.wards=mergeById(wardParts[0],wardParts[1],wardParts[2]).sort(function(a,b){
+      return String(a.plan_id).localeCompare(String(b.plan_id))||(a.seq-b.seq);
+    });
+    next.plans=await select("plans","select=*&status=eq.active&order=created_at&limit=1000")||[];
+    try{
+      var counts=await rpc("rattel_ward_counts",{});
+      if(Array.isArray(counts)){
+        next.wardCounts={byPlan:{},byStudent:{}};
+        counts.forEach(function(c){
+          next.wardCounts.byPlan[c.plan_id]=c;
+          var s=next.wardCounts.byStudent[c.student_id]||(next.wardCounts.byStudent[c.student_id]={total:0,done:0,requested:0});
+          s.total+=c.total||0; s.done+=c.done||0; s.requested+=c.requested||0;
+        });
+      }
+    }catch(e){ /* قبل تنفيذ قسمها: العدّ من الأوراد المحمّلة */ }
   }
   cache=next;
   scheduleWardReminder();
+  if(goHomeAfterLoad&&realMode){ renderReal("home",false,true); }
 }
 async function reload(page){
   loading(true);
@@ -473,6 +577,8 @@ function notificationDestination(n){
   var type=String(n.type||""), title=String(n.title||"");
   var ward=n.ward_id?wardById(n.ward_id):null;
   var planId=n.plan_id||(ward&&ward.plan_id)||null;
+  if(type==="link_approved"||type==="link_rejected")
+    return {kind:profile&&profile.role==="student"?"home":"dash",label:"فتح الرئيسية",planId:null};
   if(type==="reward_earned"||/مكافأة|مكافآت/.test(title))
     return {kind:"rewards",label:"فتح المكافآت",planId:planId};
   if(type==="plan_updated"||/عدّل معلمك خطتك|تعديل الخطة/.test(title))
@@ -603,7 +709,9 @@ function liveSignature(){
   return [
     m(cache.notifications,["id","read_at","title","body","type","ward_id","plan_id","created_at"]),
     m(cache.wards,["id","status","audio_path","audio_sent_at","requested_at","due_on","page_from","page_to","request_note","student_id","plan_id"]),
-    m(cache.plans,["id","status","page_from","page_to","surah_from","surah_to","amount","direction","start_on","days","student_id"]),
+    m(cache.plans,["id","status","page_from","page_to","surah_from","surah_to","amount","direction","starts_on","days","student_id"]),
+    m([profile||{}],["id","role","teacher_id","self_mode","is_active","name"]),
+    m(cache.wardCounts?Object.keys(cache.wardCounts.byPlan).map(function(k){return cache.wardCounts.byPlan[k];}):[],["plan_id","total","done","requested"]),
     m(cache.students,["id","name","role","teacher_id","is_active"]),
     m(cache.errors,["id","status","category","note","word_text","verse_key","word_position_from","word_position_to"]),
     m(cache.rewards,["id","status","title","student_id","week_start"]),
@@ -730,6 +838,7 @@ async function forceDeletedAccountLogout(){
   deletedAccountHandling=true;
   try{ if(typeof cleanupLiveCall==="function")cleanupLiveCall(); }catch(e){}
   try{ cleanupSelfReview(); }catch(e){}
+  try{ rtStop(); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
   var ln=document.getElementById("liveNotif"); if(ln)ln.remove();
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
@@ -817,6 +926,74 @@ async function liveRefresh(minGap){
   finally{ liveBusy=false; }
 }
 setInterval(function(){ liveRefresh(0); },15000); /* فحص حي كل ١٥ ثانية والتطبيق مفتوح ومسجل */
+
+/* ===== الوصول الفوري: اشتراك Supabase Realtime في إشعاراتي =====
+   كل حدث بين الطالب والمعلم (طلب تسميع/جلسة مباشرة/اعتماد/إعادة/تصحيح)
+   يُدرج إشعارًا للطرف الآخر؛ فبمجرد إدراجه يصل هنا عبر WebSocket
+   ونُحدّث فورًا بدل انتظار الفحص الدوري (الذي يبقى احتياطًا). */
+var rt={ws:null,uid:null,token:null,ref:1,hb:null,retry:0,timer:null,joined:false};
+function rtSend(msg){ try{ if(rt.ws&&rt.ws.readyState===1)rt.ws.send(JSON.stringify(msg)); }catch(e){} }
+function rtTopic(){ return "realtime:rattel-notif-"+rt.uid; }
+function rtKick(){
+  /* تحديث فوري؛ إن كان تحديث جارٍ أعد المحاولة بعده مباشرة */
+  if(liveBusy){ setTimeout(rtKick,700); return; }
+  lastLiveCheck=0; liveRefresh(0);
+}
+function rtStop(){
+  if(rt.timer){clearTimeout(rt.timer);rt.timer=null;}
+  if(rt.hb){clearInterval(rt.hb);rt.hb=null;}
+  var ws=rt.ws; rt.ws=null; rt.joined=false;
+  if(ws){ try{ ws.onclose=null; ws.close(); }catch(e){} }
+}
+function rtSchedule(){
+  if(rt.timer)return;
+  var wait=Math.min(30000,1000*Math.pow(2,rt.retry++));
+  rt.timer=setTimeout(function(){ rt.timer=null; rtEnsure(); },wait);
+}
+function rtEnsure(){
+  if(!realMode||!profile||!session||!session.access_token||!SB_URL||typeof WebSocket==="undefined"){ rtStop(); return; }
+  if(rt.ws&&rt.uid===profile.id&&(rt.ws.readyState===0||rt.ws.readyState===1)){
+    /* تجديد رمز الدخول على نفس الاتصال */
+    if(rt.joined&&rt.token!==session.access_token){
+      rt.token=session.access_token;
+      rtSend({topic:rtTopic(),event:"access_token",payload:{access_token:rt.token},ref:String(++rt.ref)});
+    }
+    return;
+  }
+  rtStop();
+  rt.uid=profile.id; rt.token=session.access_token; rt.ref=1;
+  var ws;
+  try{ ws=new WebSocket(liveSignalUrl()); }catch(e){ rtSchedule(); return; }
+  rt.ws=ws;
+  ws.onopen=function(){
+    rtSend({topic:rtTopic(),event:"phx_join",ref:"1",join_ref:"1",payload:{
+      config:{broadcast:{self:false},presence:{key:""},private:false,
+        postgres_changes:[{event:"INSERT",schema:"public",table:"notifications",filter:"user_id=eq."+rt.uid}]},
+      access_token:rt.token}});
+    rt.hb=setInterval(function(){
+      rtSend({topic:"phoenix",event:"heartbeat",payload:{},ref:String(++rt.ref)});
+    },25000);
+  };
+  ws.onmessage=function(ev){
+    if(rt.ws!==ws)return;
+    var msg; try{ msg=JSON.parse(ev.data); }catch(e){ return; }
+    if(msg.event==="phx_reply"&&msg.ref==="1"){
+      if(msg.payload&&msg.payload.status==="ok"){ rt.joined=true; rt.retry=0; rtKick(); }
+      else rtStop(), rtSchedule();
+      return;
+    }
+    if(msg.event==="postgres_changes"){ rtKick(); return; }
+    if(msg.event==="system"&&msg.payload&&msg.payload.status==="error"){
+      /* مثلًا انتهاء الرمز: جدّد الجلسة وأعد الاتصال */
+      rtStop(); refreshSession().finally(rtSchedule); return;
+    }
+    if(msg.event==="phx_error"||msg.event==="phx_close"){ rtStop(); rtSchedule(); }
+  };
+  ws.onclose=function(){ if(rt.ws===ws){ rtStop(); rtSchedule(); } };
+  ws.onerror=function(){};
+}
+setInterval(rtEnsure,20000);
+document.addEventListener("visibilitychange",function(){ if(document.visibilityState==="visible")rtEnsure(); });
 document.addEventListener("visibilitychange",function(){
   if(document.visibilityState==="visible")liveRefresh(8000);
 });
@@ -828,6 +1005,43 @@ document.addEventListener("input",function(e){
 },true);
 
 /* ===== rendering helpers ===== */
+/* دمج قوائم صفوف بلا تكرار (الأولى أولًا) */
+function mergeById(){
+  var seen={},out=[];
+  for(var i=0;i<arguments.length;i++)(arguments[i]||[]).forEach(function(x){
+    if(x&&x.id&&!seen[x.id]){seen[x.id]=1;out.push(x);}
+  });
+  return out;
+}
+/* الجلسات المباشرة الصالحة فقط: نفس مهلة الخادم (انتظار ١٥ دقيقة، مكالمة ٣ ساعات)
+   حتى لا تظهر جلسة معلقة لم يُغلقها الخادم بعد */
+function freshLiveSessions(list){
+  var now=Date.now();
+  return (list||[]).filter(function(s){
+    if(!s||["waiting","active"].indexOf(s.status)<0)return false;
+    var t=new Date(s.created_at).getTime();
+    if(isNaN(t))return true;
+    return now-t<(s.status==="waiting"?15*60000:3*3600000);
+  });
+}
+/* طالب بلا معلم وليس في رفيقي (حُذف معلمه مثلًا): طلباته تصل للمدير */
+function isOrphanStudent(id){
+  var s=(cache.students||[]).filter(function(u){return u.id===id;})[0];
+  return !!(s&&s.role==="student"&&!s.teacher_id&&!s.self_mode);
+}
+/* ما يعرضه المدير في لوحة القرار: طلابه + الطلاب بلا معلم */
+function adminHandles(id){ return isMyStudent(id)||isOrphanStudent(id); }
+/* عدّادات الأوراد من الخادم للمعلم/المدير (الأوراد المقفولة لا تُحمَّل كلها) */
+function serverPlanCounts(planId){
+  return (profile&&profile.role!=="student"&&cache.wardCounts&&cache.wardCounts.byPlan[planId])||null;
+}
+function studentWardCounts(id){
+  var c=cache.wardCounts&&cache.wardCounts.byStudent[id];
+  if(c)return c;
+  var ws=cache.wards.filter(function(w){return w.student_id===id;});
+  return {total:ws.length,done:ws.filter(function(w){return w.status==="approved";}).length,
+    requested:ws.filter(function(w){return w.status==="requested";}).length};
+}
 function planOf(ward){ return cache.plans.filter(function(p){return p.id===ward.plan_id;})[0]||{}; }
 function studentName(id){
   if(profile&&id===profile.id) return profile.name||"أنا";
@@ -837,7 +1051,9 @@ function studentName(id){
 function planProgress(plan){
   var ws=cache.wards.filter(function(w){return w.plan_id===plan.id;});
   var done=ws.filter(function(w){return w.status==="approved";}).length;
-  return {total:ws.length,done:done,pct:ws.length?Math.round(done*100/ws.length):0,
+  var total=ws.length, sc=serverPlanCounts(plan.id);
+  if(sc){ total=sc.total||0; done=sc.done||0; }
+  return {total:total,done:done,pct:total?Math.round(done*100/total):0,
     current:ws.filter(function(w){return w.status!=="approved";})[0]||null};
 }
 /* أيقونات Lucide (ISC) موحدة: شبكة ٢٤ وخط ٢ — المسارات من lucide.dev */
@@ -1301,22 +1517,11 @@ function studentHome(){
       if(cache.plans.length<3)alt.push('<button onclick="realGo(\'newplan\')">'+lucide("bookOpen")+' خطة جديدة</button>');
     }else if(live){
       primary='<button class="btn hero-main due-pulse" onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+' العودة للجلسة المباشرة</button>';
-    }else if(w.status==="requested"){
-      primary='<button class="btn hero-main" disabled>'+lucide("bell")+' بانتظار المعلم</button>';
-      alt.push('<button onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+' ابدأ جلسة مباشرة</button>');
-      alt.push('<button onclick="openSelfReview(\''+w.id+'\')">'+lucide("bookOpen")+' راجع ذاتيًا</button>');
-    }else if(w.status==="needs_repeat"){
-      primary='<button class="btn hero-main due-pulse" onclick="openSelfReview(\''+w.id+'\')">'+lucide("rotateCcw")+' راجع ذاتيًا</button>';
-      alt.push('<button onclick="realRequestWard(\''+w.id+'\')">اطلب تسميع</button>');
-      alt.push('<button onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+' ابدأ جلسة مباشرة</button>');
-    }else if(dueNow){
-      primary='<button class="btn hero-main due-pulse" onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+' ابدأ جلسة مباشرة</button>';
-      alt.push('<button onclick="openSelfReview(\''+w.id+'\')">'+lucide("bookOpen")+' راجع ذاتيًا</button>');
-      alt.push('<button onclick="realRequestWard(\''+w.id+'\')">اطلب تسميع</button>');
     }else{
-      primary='<button class="btn hero-main" onclick="openSelfReview(\''+w.id+'\')">'+lucide("bookOpen")+' راجع ذاتيًا</button>';
-      alt.push('<button onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+' ابدأ جلسة مباشرة</button>');
-      alt.push('<button onclick="realRequestWard(\''+w.id+'\')">اطلب تسميع</button>');
+      /* طلب التسميع = جلسة تسميع مباشرة مع المعلم؛ لا خيار ثانٍ */
+      primary='<button class="btn hero-main'+pulse+'" onclick="startLiveSession(\''+w.id+'\')">'+lucide("mic")+
+        (w.status==="needs_repeat"?' أعد التسميع مع معلمك':' اطلب تسميع')+'</button>';
+      alt.push('<button onclick="openSelfReview(\''+w.id+'\')">'+lucide("bookOpen")+' راجع ذاتيًا قبل التسميع</button>');
     }
     var pr=planProgress(p);
     hero=top+'<h1 class="ward-title">ورد اليوم</h1>'+
@@ -1334,7 +1539,7 @@ function studentHome(){
   }
   var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
   return hero+
-    reminderBannerHtml(w)+(w&&!isSelfMode()?recitationCard(w):"")+
+    reminderBannerHtml(w)+
     journeyHtml()+errorsEntryHtml()+
     '<div class="sec"><h2>خططي</h2><span onclick="realGo(\'plans\')" style="cursor:pointer">عرض الكل</span></div>'+
     (cache.plans.length?'<div class="sheet-list">'+cache.plans.map(planRowReal).join("")+'</div>'
@@ -1347,6 +1552,8 @@ function studentHome(){
     '<div class="sheet-list">'+notifList()+'</div>';
 }
 window.realRequestWard=async function(id){
+  /* طلب التسميع للطالب المرتبط بمعلم = جلسة مباشرة فورًا */
+  if(!isSelfMode()&&window.startLiveSession){ logActivity("request"); return window.startLiveSession(id); }
   loading(true);
   try{ await rpc("request_ward",{p_ward_id:id}); logActivity("request"); toast("وصل طلبك للمعلم"); await loadRealData(); renderReal("home"); }
   catch(e){ toast(netErr(e)); }
@@ -1557,13 +1764,13 @@ function myStudentsHtml(){
   if(!profile||profile.role!=="admin")return "";
   var mine=myStudents();
   var rows=mine.map(function(st){
-    var ws=cache.wards.filter(function(w){return w.student_id===st.id;});
-    var done=ws.filter(function(w){return w.status==="approved";}).length;
-    var req=ws.filter(function(w){return w.status==="requested";}).length;
+    var cnt=studentWardCounts(st.id);
+    var done=cnt.done;
+    var req=cnt.requested;
     return '<div class="student" style="cursor:pointer" onclick="openStudent(\''+st.id+'\')">'+
       '<span class="avatar">'+esc((st.name||"ط").charAt(0))+'</span>'+
       '<span class="pinfo"><b>'+esc(st.name||"بدون اسم")+'</b><small>'+
-      ar(done)+' وردًا معتمدًا من '+ar(ws.length)+(req?' · '+ar(req)+' بانتظارك':'')+
+      ar(done)+' وردًا معتمدًا من '+ar(cnt.total)+(req?' · '+ar(req)+' بانتظارك':'')+
       '</small><span class="queue-links">'+
       '<button onclick="event.stopPropagation();openStudent(\''+st.id+'\')">خططه وأوراده</button>'+
       '<button onclick="event.stopPropagation();openStudentReport(\''+st.id+'\')">التقرير</button>'+
@@ -1577,10 +1784,10 @@ function myStudentsHtml(){
 }
 function teacherDash(){
   var queue=decisionQueue();
-  if(profile.role==="admin")queue=queue.filter(function(it){return isMyStudent(it.studentId);});
+  if(profile.role==="admin")queue=queue.filter(function(it){return adminHandles(it.studentId);});
   var late=cache.wards.filter(function(w){
     return ["ready","needs_repeat"].indexOf(w.status)>=0 && w.due_on<todayRiyadh()
-      && (profile.role!=="admin"||isMyStudent(w.student_id));
+      && (profile.role!=="admin"||adminHandles(w.student_id));
   });
   var studentsCount=profile.role==="admin"?myStudents().length
     :cache.students.filter(function(s){return s.role==="student";}).length;
@@ -1652,9 +1859,9 @@ function teacherStudents(){
   var students=cache.students.filter(function(s){return s.role==="student";});
   var teachers=cache.students.filter(function(s){return s.role==="teacher";});
   function row(s){
-    var ws=cache.wards.filter(function(w){return w.student_id===s.id;});
-    var done=ws.filter(function(w){return w.status==="approved";}).length;
-    var req=ws.filter(function(w){return w.status==="requested";}).length;
+    var cnt=studentWardCounts(s.id), ws={length:cnt.total};
+    var done=cnt.done;
+    var req=cnt.requested;
     return '<div class="student" style="cursor:pointer" onclick="openStudent(\''+s.id+'\')"><span class="avatar">'+esc((s.name||"ط").charAt(0))+'</span>'+
       '<span class="pinfo"><b>'+esc(s.name||"بدون اسم")+'</b><small>'+
       (s.role==="teacher"?"معلم":(ar(done)+" وردًا معتمدًا من "+ar(ws.length)+(req?" · "+ar(req)+" بانتظارك":"")+
@@ -4088,7 +4295,7 @@ function planPreviewHtml(fromSurah,toSurah,amount,days,startDate,direction,swapp
   var r=planRange(fromSurah,toSurah);
   if(!r)return '<div class="plan-preview">اختر السورتين لعرض المعاينة.</div>';
   var step=PLAN_STEP[amount]||1;
-  var wards=Math.floor((r.pages-1)/step)+1;
+  var wards=Math.ceil(r.pages/step);
   var endTxt="—";
   if(days&&days.length&&startDate){
     var d=new Date(startDate+"T12:00:00"),left=wards,guard=0;
@@ -5074,7 +5281,7 @@ window.deleteWardAudio=async function(wardId,page){
   loading(false);
 };
 function audioInboxSection(){
-  var items=(cache.wards||[]).filter(function(w){return !!w.audio_path&&(profile.role!=="admin"||isMyStudent(w.student_id));}).slice();
+  var items=(cache.wards||[]).filter(function(w){return !!w.audio_path&&(profile.role!=="admin"||adminHandles(w.student_id));}).slice();
   items.sort(function(a,b){
     return String(audioSentAt(b)).localeCompare(String(audioSentAt(a)));
   });
@@ -6400,7 +6607,7 @@ function gradeRingHtml(grade,size){
   return '<div class="grade-ring" style="width:'+size+'px;height:'+size+'px">'+
     '<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'">'+
     '<circle cx="'+size/2+'" cy="'+size/2+'" r="'+r+'" fill="none" stroke="#e7dcc2" stroke-width="13"/>'+
-    '<circle class="ringprog" cx="'+size/2+'" cy="'+size/2+'" r="'+r+'" fill="none" stroke="#e86a17" stroke-width="13" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'" data-off="'+off+'"/></svg>'+
+    '<circle class="ringprog" cx="'+size/2+'" cy="'+size/2+'" r="'+r+'" fill="none" stroke="#C98B0B" stroke-width="13" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'" data-off="'+off+'"/></svg>'+
     '<div class="gnum"><b>'+ar(grade.score)+'٪</b><span>'+esc(grade.label)+'</span></div></div>';
 }
 function confettiHtml(){
@@ -8191,10 +8398,16 @@ document.addEventListener("DOMContentLoaded",async function(){
   showAuth("login");
   fillHeroMushaf();
   checkForUpdate();
+  var bootAt=Date.now();
+  function launchDone(){ setTimeout(hideLaunch,Math.max(0,1300-(Date.now()-bootAt))); }
+  setTimeout(hideLaunch,7000); /* حدّ أقصى حتى لا يعلق السبلاش */
   if(SB_URL && SB_KEY && await ensureSession()){
-    enterReal();
+    try{ await enterReal(); }catch(e){}
+    launchDone();
   }else{
+    if(!obSeen())obShow();
     consumeAndroidInviteCode();
+    launchDone();
   }
 });
 })();
