@@ -2170,3 +2170,17 @@ BEGIN
 END $$;
 
 NOTIFY pgrst, 'reload schema';
+
+-- إصلاح: أعمدة ناقصة في قاعدة البيانات تعتمد عليها الدوال والتطبيق
+ALTER TABLE public.plans ADD COLUMN IF NOT EXISTS ends_on DATE;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS audio_path TEXT;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS grade_score SMALLINT;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS grade_words INTEGER;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS grade_error_words INTEGER;
+ALTER TABLE public.wards ADD COLUMN IF NOT EXISTS grade_recorded_at TIMESTAMPTZ;
+ALTER TABLE public.errors ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE public.errors ADD COLUMN IF NOT EXISTS approved_by UUID;
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS plan_id UUID;
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS reward_id UUID;
+NOTIFY pgrst, 'reload schema';
