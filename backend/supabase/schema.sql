@@ -1984,3 +1984,14 @@ REVOKE ALL ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEX
 GRANT EXECUTE ON FUNCTION public.create_rafiqi_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) TO authenticated;
 NOTIFY pgrst, 'reload schema';
+
+-- إصلاح: إعادة is_self_student المفقودة التي تعتمد عليها دوال رفيقي
+CREATE OR REPLACE FUNCTION public.is_self_student(p_student UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT EXISTS (SELECT 1 FROM public.profiles
+                   WHERE id = p_student AND role = 'student'
+                     AND self_mode AND teacher_id IS NULL AND is_active)
+$$;
+REVOKE ALL ON FUNCTION public.is_self_student(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_self_student(UUID) TO authenticated;
+NOTIFY pgrst, 'reload schema';
