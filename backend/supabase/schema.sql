@@ -2492,3 +2492,132 @@ BEGIN
 END $$;
 
 NOTIFY pgrst, 'reload schema';
+
+-- ===========================================================================
+-- طلبات ربط «رفيقي» بمعلم عبر مدير النظام (أسماء فريدة لتفادي التعارض)
+-- آمن لإعادة التشغيل. الطالب في وضع رفيقي يطلب، المدير يربطه بأي معلم أو يرفض.
+-- ===========================================================================
+CREATE TABLE IF NOT EXISTS public.rafiqi_link_requests (
+    id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    student_id   UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    student_name TEXT NOT NULL DEFAULT '',
+    note         TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending'
+                 CHECK (status IN ('pending', 'approved', 'rejected')),
+    teacher_id   UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    decided_by   UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    decided_at   TIMESTAMPTZ,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK (status <> 'approved' OR teacher_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_rafiqi_link_pending
+    ON public.rafiqi_link_requests(student_id) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_rafiqi_link_status
+    ON public.rafiqi_link_requests(status, created_at);
+
+ALTER TABLE public.rafiqi_link_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS rafiqi_link_select ON public.rafiqi_link_requests;
+CREATE POLICY rafiqi_link_select ON public.rafiqi_link_requests
+    FOR SELECT TO authenticated
+    USING (student_id = auth.uid() OR public.is_admin());
+-- لا كتابة مباشرة: الطلب والقرار عبر الدوال فقط.
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+    'ward_requested', 'audio_recitation', 'audio_deleted', 'ward_approved',
+    'ward_needs_repeat', 'far_review_due', 'error_corrected', 'reward_earned',
+    'invite', 'system', 'plan_updated', 'live_session',
+    'link_requested', 'link_approved', 'link_rejected'));
+
+CREATE OR REPLACE FUNCTION public.rattel_request_teacher_link(p_note TEXT DEFAULT NULL)
+RETURNS public.rafiqi_link_requests
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE v_req public.rafiqi_link_requests%ROWTYPE; v_name TEXT; v_admin RECORD;
+BEGIN
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'طلب الارتباط لطالب رفيقي فقط';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.rafiqi_link_requests
+                WHERE student_id = auth.uid() AND status = 'pending') THEN
+        RAISE EXCEPTION 'لديك طلب ارتباط قيد المراجعة بالفعل';
+    END IF;
+    SELECT name INTO v_name FROM public.profiles WHERE id = auth.uid();
+    INSERT INTO public.rafiqi_link_requests (student_id, student_name, note)
+    VALUES (auth.uid(), COALESCE(v_name, ''), NULLIF(btrim(COALESCE(p_note, '')), ''))
+    RETURNING * INTO v_req;
+    FOR v_admin IN SELECT id FROM public.profiles WHERE role = 'admin' AND is_active LOOP
+        INSERT INTO public.notifications (user_id, type, title, body)
+        VALUES (v_admin.id, 'link_requested', 'طلب ارتباط بمعلم من طالب رفيقي',
+                COALESCE(v_name, 'طالب') || ' يطلب الارتباط بمعلم');
+    END LOOP;
+    RETURN v_req;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.rattel_admin_approve_link_request(
+    p_request_id UUID, p_teacher_id UUID)
+RETURNS public.rafiqi_link_requests
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE v_req public.rafiqi_link_requests%ROWTYPE; v_teacher_name TEXT;
+BEGIN
+    IF NOT public.is_admin() THEN RAISE EXCEPTION 'الربط لمدير النظام فقط'; END IF;
+    SELECT * INTO v_req FROM public.rafiqi_link_requests
+     WHERE id = p_request_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'طلب الارتباط غير موجود'; END IF;
+    IF v_req.status <> 'pending' THEN RAISE EXCEPTION 'الطلب ليس معلقًا'; END IF;
+    SELECT name INTO v_teacher_name FROM public.profiles
+     WHERE id = p_teacher_id AND role = 'teacher' AND is_active;
+    IF NOT FOUND THEN RAISE EXCEPTION 'اختر معلمًا مفعّلًا'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.profiles
+                    WHERE id = v_req.student_id AND role = 'student'
+                      AND self_mode AND teacher_id IS NULL) THEN
+        RAISE EXCEPTION 'الطالب لم يعد في وضع رفيقي';
+    END IF;
+    PERFORM set_config('rattel.allow_profile_guard', '1', TRUE);
+    UPDATE public.profiles
+       SET teacher_id = p_teacher_id, self_mode = FALSE
+     WHERE id = v_req.student_id;
+    PERFORM set_config('rattel.allow_profile_guard', '', TRUE);
+    UPDATE public.rafiqi_link_requests
+       SET status = 'approved', teacher_id = p_teacher_id,
+           decided_by = auth.uid(), decided_at = now()
+     WHERE id = p_request_id RETURNING * INTO v_req;
+    INSERT INTO public.notifications (user_id, type, title, body)
+    VALUES (v_req.student_id, 'link_approved', 'ارتبطت بمعلمك',
+            'أصبح معلمك: ' || COALESCE(v_teacher_name, 'معلمك') ||
+            '. تقدمك وخططك كما هي، وقرار اعتماد الأوراد له من الآن.');
+    INSERT INTO public.notifications (user_id, type, title, body)
+    VALUES (p_teacher_id, 'link_approved', 'طالب جديد ارتبط بك',
+            COALESCE(v_req.student_name, 'طالب') || ' أصبح من طلابك بقرار مدير النظام.');
+    RETURN v_req;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.rattel_admin_reject_link_request(p_request_id UUID)
+RETURNS public.rafiqi_link_requests
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE v_req public.rafiqi_link_requests%ROWTYPE;
+BEGIN
+    IF NOT public.is_admin() THEN RAISE EXCEPTION 'الرفض لمدير النظام فقط'; END IF;
+    SELECT * INTO v_req FROM public.rafiqi_link_requests
+     WHERE id = p_request_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'طلب الارتباط غير موجود'; END IF;
+    IF v_req.status <> 'pending' THEN RAISE EXCEPTION 'الطلب ليس معلقًا'; END IF;
+    UPDATE public.rafiqi_link_requests
+       SET status = 'rejected', decided_by = auth.uid(), decided_at = now()
+     WHERE id = p_request_id RETURNING * INTO v_req;
+    INSERT INTO public.notifications (user_id, type, title, body)
+    VALUES (v_req.student_id, 'link_rejected', 'طلب الارتباط لم يُقبل',
+            'يمكنك الاستمرار في وضع رفيقي أو إرسال طلب جديد لاحقًا.');
+    RETURN v_req;
+END $$;
+
+REVOKE ALL ON FUNCTION public.rattel_request_teacher_link(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.rattel_admin_approve_link_request(UUID, UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.rattel_admin_reject_link_request(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rattel_request_teacher_link(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rattel_admin_approve_link_request(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.rattel_admin_reject_link_request(UUID) TO authenticated;
+GRANT SELECT ON public.rafiqi_link_requests TO authenticated;
+NOTIFY pgrst, 'reload schema';
