@@ -893,3 +893,124 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.update_plan_with_wards(UUID, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.update_plan_with_wards(UUID, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
+
+-- ===========================================================================
+-- وجهات الإشعارات ووقت إرسال التسميع الصوتي
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم (أو المخطط كاملًا) على مشروع
+-- Supabase حتى تحمل الإشعارات الجديدة plan_id/reward_id ويُحفظ وقت الإرسال.
+-- التطبيق يعمل قبل التنفيذ أيضًا بالاعتماد على ward_id الحالي.
+-- ===========================================================================
+ALTER TABLE public.wards
+    ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
+UPDATE public.wards
+   SET audio_sent_at = COALESCE(audio_sent_at, updated_at)
+ WHERE audio_path IS NOT NULL AND audio_sent_at IS NULL;
+
+ALTER TABLE public.notifications
+    ADD COLUMN IF NOT EXISTS plan_id UUID REFERENCES public.plans(id) ON DELETE SET NULL;
+ALTER TABLE public.notifications
+    ADD COLUMN IF NOT EXISTS reward_id UUID REFERENCES public.rewards(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_ward
+    ON public.notifications(ward_id) WHERE ward_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notifications_plan
+    ON public.notifications(plan_id) WHERE plan_id IS NOT NULL;
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+    'ward_requested', 'audio_recitation', 'ward_approved', 'ward_needs_repeat',
+    'far_review_due', 'error_corrected', 'reward_earned',
+    'invite', 'system', 'plan_updated'));
+
+-- إثراء أي إشعار قديم/جديد يحمل ward_id بخطة الورد تلقائيًا.
+CREATE OR REPLACE FUNCTION public.enrich_notification_destination()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    IF NEW.plan_id IS NULL AND NEW.ward_id IS NOT NULL THEN
+        SELECT w.plan_id INTO NEW.plan_id
+          FROM public.wards w WHERE w.id = NEW.ward_id;
+    END IF;
+    IF NEW.plan_id IS NULL AND NEW.type = 'plan_updated' THEN
+        SELECT p.id INTO NEW.plan_id
+          FROM public.plans p
+         WHERE p.student_id = NEW.user_id
+         ORDER BY p.updated_at DESC NULLS LAST, p.created_at DESC
+         LIMIT 1;
+    END IF;
+    IF NEW.plan_id IS NULL AND NEW.type = 'far_review_due' THEN
+        SELECT p.id INTO NEW.plan_id
+          FROM public.plans p
+         WHERE p.student_id = NEW.user_id AND p.type = 'far_review'
+         ORDER BY p.created_at DESC
+         LIMIT 1;
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_enrich_notification_destination ON public.notifications;
+CREATE TRIGGER trg_enrich_notification_destination
+BEFORE INSERT ON public.notifications
+FOR EACH ROW EXECUTE FUNCTION public.enrich_notification_destination();
+
+-- ربط التسجيل بالورد مع وقت الإرسال وإشعار صوتي مميز يحمل الورد والخطة.
+CREATE OR REPLACE FUNCTION public.set_ward_audio(p_ward_id UUID, p_path TEXT)
+RETURNS public.wards
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_ward public.wards%ROWTYPE;
+    v_teacher UUID;
+    v_student_name TEXT;
+    v_plan_type TEXT;
+BEGIN
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    IF v_ward.student_id <> auth.uid() THEN RAISE EXCEPTION 'هذا الورد ليس وردك'; END IF;
+    IF p_path NOT LIKE auth.uid()::TEXT || '/%' THEN
+        RAISE EXCEPTION 'مسار التسجيل غير صالح';
+    END IF;
+
+    UPDATE public.wards
+       SET audio_path = p_path, audio_sent_at = now()
+     WHERE id = p_ward_id
+    RETURNING * INTO v_ward;
+
+    SELECT teacher_id, name INTO v_teacher, v_student_name
+      FROM public.profiles WHERE id = v_ward.student_id;
+    SELECT type INTO v_plan_type FROM public.plans WHERE id = v_ward.plan_id;
+
+    IF v_teacher IS NOT NULL THEN
+        INSERT INTO public.notifications
+            (user_id, type, title, body, ward_id, plan_id)
+        VALUES (
+            v_teacher, 'audio_recitation', 'وصل تسميع صوتي جديد',
+            COALESCE(v_student_name, 'طالبك') || ' أرسل تسميعه لورد ' ||
+                v_ward.seq::TEXT || ' (الصفحات ' || v_ward.page_from::TEXT ||
+                '–' || v_ward.page_to::TEXT || '). اضغط لفتح جلسة التسميع.',
+            p_ward_id, v_ward.plan_id);
+    END IF;
+    RETURN v_ward;
+END $$;
+REVOKE ALL ON FUNCTION public.set_ward_audio(UUID, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.set_ward_audio(UUID, TEXT) TO authenticated;
+
+-- إشعار مكافأة يحمل reward_id حتى يفتح الضغط صفحة المكافآت.
+CREATE OR REPLACE FUNCTION public.notify_reward_change()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    IF TG_OP = 'INSERT' OR NEW.status IS DISTINCT FROM OLD.status THEN
+        INSERT INTO public.notifications
+            (user_id, type, title, body, reward_id)
+        VALUES (
+            NEW.student_id, 'reward_earned',
+            CASE WHEN NEW.status = 'given' THEN 'مُنحت مكافأة جديدة'
+                 WHEN NEW.status = 'earned' THEN 'استحققت مكافأة'
+                 ELSE 'مكافأة أسبوعية جديدة' END,
+            NEW.title || COALESCE(' · ' || NULLIF(NEW.description, ''), ''),
+            NEW.id);
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_notify_reward_change ON public.rewards;
+CREATE TRIGGER trg_notify_reward_change
+AFTER INSERT OR UPDATE OF status ON public.rewards
+FOR EACH ROW EXECUTE FUNCTION public.notify_reward_change();

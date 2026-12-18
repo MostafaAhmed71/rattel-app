@@ -105,7 +105,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 9;
+var APP_VERSION_CODE = 10;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -267,6 +267,7 @@ window.enterReal=async function(){
     seedLiveNotifications();
     try{ if(window.Android&&Android.requestNotificationPermission)Android.requestNotificationPermission(); }catch(e){}
     renderReal(profile.role==="student"?"home":"dash");
+    consumeAndroidNotificationDestination();
     checkForUpdate();
   }catch(e){
     authMsg(netErr(e));
@@ -302,6 +303,121 @@ async function reload(page){
   loading(false);
 }
 
+/* ===== وجهات الإشعارات: الضغط يفتح المكان المقصود لا قائمة الإشعارات فقط ===== */
+var pendingNotifDest=null;
+function fmtDateTime(v){
+  if(!v)return "";
+  var d=new Date(v); if(isNaN(d.getTime()))return String(v).slice(0,16).replace("T"," ");
+  try{
+    return new Intl.DateTimeFormat("ar-EG",{timeZone:"Asia/Riyadh",day:"numeric",month:"long",
+      hour:"numeric",minute:"2-digit"}).format(d);
+  }catch(e){ return d.toLocaleString("ar-EG"); }
+}
+function fmtDuration(sec){
+  sec=Math.max(0,Math.round(sec||0));
+  var m=Math.floor(sec/60),r=sec%60;
+  return ar(String(m).padStart(2,"0"))+":"+ar(String(r).padStart(2,"0"));
+}
+function notificationDestination(n){
+  n=n||{};
+  var type=String(n.type||""), title=String(n.title||"");
+  var ward=n.ward_id?wardById(n.ward_id):null;
+  var planId=n.plan_id||(ward&&ward.plan_id)||null;
+  if(type==="reward_earned"||/مكافأة|مكافآت/.test(title))
+    return {kind:"rewards",label:"فتح المكافآت",planId:planId};
+  if(type==="plan_updated"||/عدّل معلمك خطتك|تعديل الخطة/.test(title))
+    return {kind:"plan",label:"فتح الخطة",planId:planId};
+  if(type==="ward_requested"||type==="audio_recitation"||type==="error_corrected"||
+     /يطلب التسميع|تسميعًا صوتيًا|تسميع صوتي|متشابهات/.test(title)){
+    if(profile&&profile.role!=="student")
+      return {kind:"session",label:"فتح جلسة التسميع",planId:planId};
+    return {kind:"home",label:"فتح وردي",planId:planId};
+  }
+  if(type==="ward_approved"||type==="ward_needs_repeat"||type==="far_review_due"||
+     /اعتمد معلمك|إعادة الورد|المراجعة البعيدة/.test(title))
+    return {kind:profile&&profile.role==="student"?"home":"dash",
+      label:profile&&profile.role==="student"?"فتح وردي":"فتح لوحة الطلبات",planId:planId};
+  if(n.ward_id&&profile&&profile.role!=="student")
+    return {kind:"session",label:"فتح جلسة التسميع",planId:planId};
+  if(planId)return {kind:"plan",label:"فتح الخطة",planId:planId};
+  return {kind:"notifications",label:"عرض الإشعارات",planId:null};
+}
+async function markNotificationRead(n){
+  if(!n||!n.id||n.read_at)return;
+  n.read_at=new Date().toISOString();
+  var cached=(cache.notifications||[]).filter(function(x){return x.id===n.id;})[0];
+  if(cached)cached.read_at=n.read_at;
+  updateBellBadge();
+  try{
+    await sbFetch("/rest/v1/notifications?id=eq."+encodeURIComponent(n.id),
+      {method:"PATCH",body:{read_at:n.read_at},prefer:"return=minimal"});
+  }catch(e){ /* التنقل لا يتعطل إن فشل التعليم كمقروء */ }
+}
+async function ensureWardInCache(wardId){
+  if(!wardId)return null;
+  var w=wardById(wardId); if(w)return w;
+  try{
+    var rows=await select("wards","select=*&id=eq."+encodeURIComponent(wardId));
+    w=rows&&rows[0];
+    if(w){
+      cache.wards=(cache.wards||[]).filter(function(x){return x.id!==w.id;});
+      cache.wards.push(w);
+      if(w.plan_id&&!cache.plans.some(function(x){return x.id===w.plan_id;})){
+        var plans=await select("plans","select=*&id=eq."+encodeURIComponent(w.plan_id)).catch(function(){return [];});
+        if(plans&&plans[0])cache.plans.push(plans[0]);
+      }
+    }
+    return w||null;
+  }catch(e){ return null; }
+}
+async function navigateNotification(n){
+  if(!realMode||!profile){ pendingNotifDest=n; return; }
+  var dest=notificationDestination(n);
+  await markNotificationRead(n);
+  if(dest.kind==="session"){
+    var w=await ensureWardInCache(n.ward_id);
+    if(w&&window.openSession){ await window.openSession(w.id); return; }
+    renderReal("dash"); toast("فتحت لوحة طلبات التسميع"); return;
+  }
+  if(dest.kind==="plan"){
+    var planId=dest.planId;
+    if(!planId&&n.ward_id){
+      var ww=await ensureWardInCache(n.ward_id);
+      planId=ww&&ww.plan_id;
+    }
+    if(planId&&window.openPlan){
+      await window.openPlan(planId,profile.role==="student"?"plans":"students"); return;
+    }
+    renderReal(profile.role==="student"?"plans":"dash"); return;
+  }
+  if(dest.kind==="rewards"){ renderReal("rewards"); return; }
+  if(dest.kind==="home"){ renderReal("home"); return; }
+  if(dest.kind==="dash"){ renderReal("dash"); return; }
+  renderReal("notifications");
+}
+window.openNotification=function(id){
+  var n=(cache.notifications||[]).filter(function(x){return x.id===id;})[0]||{id:id};
+  buzz(12); navigateNotification(n);
+};
+window.__rattelNotificationDestination=function(payload){
+  var n=payload;
+  try{ if(typeof payload==="string")n=JSON.parse(payload); }catch(e){ n=null; }
+  if(!n||typeof n!=="object")return;
+  if(!realMode||!profile){ pendingNotifDest=n; return; }
+  navigateNotification(n);
+};
+function consumeAndroidNotificationDestination(){
+  try{
+    if(window.Android&&Android.consumeNotificationDestination){
+      var raw=Android.consumeNotificationDestination();
+      if(raw)window.__rattelNotificationDestination(raw);
+    }
+  }catch(e){}
+  if(pendingNotifDest&&realMode&&profile){
+    var n=pendingNotifDest; pendingNotifDest=null; navigateNotification(n);
+  }
+}
+
 /* ===== التحديث الحي: طلبات التسميع والتغييرات تظهر دون تحديث يدوي ===== */
 var knownNotifIds=null, liveBusy=false, lastLiveCheck=0, liveFormDirty=false, liveNotifQueue=[], liveNotifShowing=false;
 function seedLiveNotifications(){
@@ -331,19 +447,24 @@ function updateBellBadge(){
     }else if(badge) badge.remove();
   });
 }
+var currentLiveNotif=null;
 window.openLiveNotif=function(){
   var el=document.getElementById("liveNotif"); if(el)el.remove();
   liveNotifShowing=false;
-  if(realMode)renderReal("notifications");
+  var n=currentLiveNotif; currentLiveNotif=null;
+  if(n)navigateNotification(n);
+  else if(realMode)renderReal("notifications");
+  showNextLiveNotif();
 };
 window.closeLiveNotif=function(ev){
   if(ev)ev.stopPropagation();
   var el=document.getElementById("liveNotif"); if(el)el.remove();
-  liveNotifShowing=false; showNextLiveNotif();
+  liveNotifShowing=false; currentLiveNotif=null; showNextLiveNotif();
 };
 function showNextLiveNotif(){
   if(liveNotifShowing||!liveNotifQueue.length)return;
   var n=liveNotifQueue.shift();
+  currentLiveNotif=n;
   liveNotifShowing=true;
   var el=document.createElement("div");
   el.id="liveNotif";
@@ -354,12 +475,12 @@ function showNextLiveNotif(){
   el.innerHTML='<div style="display:flex;gap:10px;align-items:flex-start">'+
     '<div style="flex:1"><div style="font-weight:900;font-size:16.5px">'+esc(n.title||"إشعار جديد")+'</div>'+
     (n.body?'<div style="font-size:14px;line-height:1.75;color:#d7e8e6;margin-top:2px">'+esc(n.body)+'</div>':"")+
-    '<div style="font-size:12.5px;color:#f3c96b;font-weight:800;margin-top:5px">اضغط لعرض الإشعارات</div></div>'+
+    '<div style="font-size:12.5px;color:#f3c96b;font-weight:800;margin-top:5px">اضغط: '+esc(notificationDestination(n).label)+'</div></div>'+
     '<button aria-label="إغلاق" onclick="closeLiveNotif(event)" style="background:rgba(255,255,255,.16);color:#fff;border:0;'+
     'border-radius:11px;width:34px;height:34px;font-size:17px;font-family:inherit;cursor:pointer">×</button></div>';
   document.body.appendChild(el);
   setTimeout(function(){
-    if(document.getElementById("liveNotif")===el){ el.remove(); liveNotifShowing=false; showNextLiveNotif(); }
+    if(document.getElementById("liveNotif")===el){ el.remove(); liveNotifShowing=false; currentLiveNotif=null; showNextLiveNotif(); }
   },6500);
 }
 function announceNewNotifications(list){
@@ -367,7 +488,10 @@ function announceNewNotifications(list){
   try{ if(navigator.vibrate)navigator.vibrate([90,50,90]); }catch(e){}
   list.slice(0,5).forEach(function(n){
     try{
-      if(window.Android&&Android.showNotification)
+      if(window.Android&&Android.showNotificationDest)
+        Android.showNotificationDest(n.title||"رُتِّل",n.body||"لديك إشعار جديد",
+          n.type||"",n.ward_id||"",n.plan_id||"",n.reward_id||"",n.id||"");
+      else if(window.Android&&Android.showNotification)
         Android.showNotification(n.title||"رُتِّل",n.body||"لديك إشعار جديد");
     }catch(e){}
   });
@@ -380,7 +504,14 @@ function livePageBusy(){
   /* لا إعادة رسم أثناء نموذج أو جلسة تسميع أو مصحف يقرأ/يستمع أو أذكار أو إعدادات */
   if(["newplan","planedit","session","mushaf","adhkar","settings","about"].indexOf(page)>=0)return true;
   if(page==="rewards"&&profile&&profile.role!=="student")return true; /* نموذج إنشاء مكافأة */
-  try{ if(typeof recorder!=="undefined"&&recorder&&recorder.state==="recording")return true; }catch(e){}
+  try{ if(typeof recorder!=="undefined"&&recorder&&
+        (recorder.state==="recording"||recorder.state==="paused"))return true; }catch(e){}
+  try{ if(typeof recState!=="undefined"&&recState&&
+        ["starting","recording","paused","preview","uploading"].indexOf(recState.phase)>=0)return true; }catch(e){}
+  try{
+    var playing=document.querySelectorAll("#realPage audio");
+    for(var i=0;i<playing.length;i++)if(!playing[i].paused&&!playing[i].ended)return true;
+  }catch(e){}
   if(liveFormDirty)return true;
   var ae=document.activeElement;
   if(ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)&&document.getElementById("realPage")&&
@@ -445,7 +576,7 @@ setInterval(function(){ liveRefresh(0); },30000); /* فحص حي كل ٣٠ ثا�
 document.addEventListener("visibilitychange",function(){
   if(document.visibilityState==="visible")liveRefresh(8000);
 });
-window.addEventListener("focus",function(){ liveRefresh(8000); });
+window.addEventListener("focus",function(){ consumeAndroidNotificationDestination(); liveRefresh(8000); });
 document.addEventListener("input",function(e){
   var rp=document.getElementById("realPage");
   if(rp&&e.target&&rp.contains(e.target)&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))
@@ -474,6 +605,7 @@ var CARD_ICONS={
  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5 6.5-5s5.7 1.5 6.5 5M16 5a3.5 3.5 0 0 1 0 6.6M18.5 15.3c1.6.7 2.6 2.2 3 4.7"/>',
  alert:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18.5v.5"/>',
  target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/>',
+ mic:'<rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/>',
  book:'<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zm0 0v14"/>'};
 function cardIcon(kind,cls){
   return '<span class="cardic '+(cls||"")+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+(CARD_ICONS[kind]||CARD_ICONS.book)+'</svg></span>';
@@ -516,9 +648,12 @@ function emptyBox(text,action){
 function notifList(){
   if(!cache.notifications.length) return emptyBox("لا إشعارات بعد.");
   return cache.notifications.map(function(n){
-    return '<div class="note" style="'+(n.read_at?"opacity:.65":"")+'"><b>'+esc(n.title)+'</b>'+
+    var dest=notificationDestination(n);
+    return '<button class="note note-link" style="'+(n.read_at?"opacity:.68":"")+
+      '" onclick="openNotification(\''+n.id+'\')"><b>'+esc(n.title)+'</b>'+
       (n.body?'<small>'+esc(n.body)+'</small>':"")+
-      '<small>'+esc(String(n.created_at||"").slice(0,10))+'</small></div>';
+      '<small>'+esc(fmtDateTime(n.created_at))+(n.read_at?"":" · جديد")+'</small>'+
+      '<span class="note-go"><span>'+esc(dest.label)+'</span><span aria-hidden="true">‹</span></span></button>';
   }).join("");
 }
 
@@ -547,10 +682,10 @@ function studentHome(){
       '<br>الاستحقاق: '+esc(w.due_on)+' · '+esc(STATUS_NAMES[w.status])+'</div>'+
       '<button class="btn" '+(canRequest?'onclick="realRequestWard(\''+w.id+'\')"':"disabled")+'>'+
       (w.status==="requested"?"تم إرسال الطلب للمعلم":"طلب التسميع")+'</button>'+
-      '<button class="btn ghost" onclick="toggleRecord(\''+w.id+'\',this)">تسجيل تسميع صوتي وإرساله للمعلم</button></div>';
+      '</div>';
   }
   var unread=cache.notifications.filter(function(n){return !n.read_at;}).length;
-  return header("أهلًا، "+(profile.name||"طالب"),"وردك وخططك الحقيقية من حسابك")+hero+
+  return header("أهلًا، "+(profile.name||"طالب"),"وردك وخططك الحقيقية من حسابك")+hero+(w?recitationCard(w):"")+
     '<div class="sec"><h2>خططي</h2><span onclick="realGo(\'plans\')" style="cursor:pointer">عرض الكل</span></div>'+
     (cache.plans.length?'<div style="display:flex;flex-direction:column;gap:11px">'+cache.plans.map(planRowReal).join("")+'</div>'
                        :emptyBox("لا خطط نشطة بعد."))+
@@ -571,7 +706,7 @@ window.realMarkRead=async function(){
   try{
     await sbFetch("/rest/v1/notifications?user_id=eq."+profile.id+"&read_at=is.null",
       {method:"PATCH",body:{read_at:new Date().toISOString()},prefer:"return=minimal"});
-    await loadRealData(); renderReal("home");
+    await loadRealData(); renderReal(window.__rattelPage||"home");
   }catch(e){ toast(netErr(e)); }
   loading(false);
 };
@@ -705,7 +840,8 @@ function teacherDash(){
     return '<div class="student"><span class="avatar">'+esc((studentName(w.student_id)||"ط").charAt(0))+'</span>'+
       '<span class="pinfo"><b>'+esc(studentName(w.student_id))+'</b><small>'+
       esc(PLAN_NAMES[p.type]||"ورد")+' · ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)+
-      (w.request_note?'<br>'+esc(w.request_note):"")+'</small></span>'+
+      (w.request_note?'<br>'+esc(w.request_note):"")+
+      (w.audio_path?'<br><b style="color:#137333">وصل تسميع صوتي · '+esc(fmtDateTime(audioSentAt(w)))+'</b>':"")+'</small></span>'+
       '<span style="display:flex;flex-direction:column;gap:6px">'+
       '<button class="pill due" onclick="openSession(\''+w.id+'\')">جلسة التسميع</button>'+
       '<button class="pill ok" onclick="realDecide(\''+w.id+'\',true)">اعتماد الإتقان</button>'+
@@ -718,6 +854,7 @@ function teacherDash(){
     statCard(late.length,"ورد متأخر",true,"alert")+'</div>'+
     '<div class="sec"><h2>طلبات التسميع</h2><span onclick="realReload(\'dash\')" style="cursor:pointer">تحديث</span></div>'+
     '<div style="display:flex;flex-direction:column;gap:11px">'+list+'</div>'+
+    audioInboxSection()+
     '<div class="sec"><h2>الإشعارات</h2></div>'+
     '<div style="display:flex;flex-direction:column;gap:9px">'+notifList()+'</div>';
 }
@@ -1173,14 +1310,16 @@ window.retrySessionPages=function(){
 };
 window.openSession=async function(wardId){
   var w=wardById(wardId);if(!w)return;
-  sessionState={wardId:wardId,pages:[],cat:sessionState.cat||"forgetting",audioUrl:"",loading:true,error:"",failedPages:[],token:sessionState.token+1};
+  sessionState={wardId:wardId,pages:[],cat:sessionState.cat||"forgetting",audioUrl:"",audioError:"",loading:true,error:"",failedPages:[],token:sessionState.token+1};
   renderReal("session");
   var audioPromise=(async function(){
     if(!w.audio_path)return;
     try{
-      var s=await sbFetch("/storage/v1/object/sign/recitations/"+w.audio_path,{method:"POST",body:{expiresIn:3600}});
-      if(s&&s.signedURL&&sessionState.wardId===wardId){sessionState.audioUrl=SB_URL+"/storage/v1"+s.signedURL;renderReal("session");}
-    }catch(e){}
+      var url=await signedAudioUrl(w.audio_path);
+      if(url&&sessionState.wardId===wardId){sessionState.audioUrl=url;renderReal("session",true);}
+    }catch(e){
+      if(sessionState.wardId===wardId){sessionState.audioError=netErr(e);renderReal("session",true);}
+    }
   })();
   await loadSessionPages(null);
   await audioPromise;
@@ -1214,8 +1353,12 @@ function sessionPage(){
   }).join(""):emptyBox("لا أخطاء مسجلة في هذا الورد بعد. اضغط أي كلمة لتسجيل خطأ.");
   return header("جلسة التسميع",studentName(w.student_id)+" · "+(PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to))+
     (w.request_note?'<div class="note"><b>ملاحظة الطالب</b><small>'+esc(w.request_note)+'</small></div>':"")+
-    (sessionState.audioUrl?'<div class="card"><b style="color:var(--petrol)">التسميع الصوتي المرسَل</b><audio controls style="width:100%;margin-top:10px" src="'+esc(sessionState.audioUrl)+'"></audio></div>':
-      (w.audio_path?emptyBox("أرسل الطالب تسجيلًا، لكن تعذر فتحه. تأكد من تشغيل قسم التخزين في قاعدة البيانات."):""))+
+    (w.audio_path?'<div class="card session-audio"><h3>تسميع الطالب الصوتي</h3><p>أرسله '+esc(studentName(w.student_id))+
+      ' · '+esc(fmtDateTime(audioSentAt(w)))+' · استمع إليه هنا قبل اعتماد الإتقان أو طلب الإعادة.</p>'+
+      (sessionState.audioUrl?'<audio controls preload="metadata" src="'+esc(sessionState.audioUrl)+'"></audio>'
+        :sessionState.audioError?'<div class="rec-error">'+esc(sessionState.audioError)+'</div><button class="btn" onclick="retrySessionAudio()">إعادة فتح التسجيل</button>'
+        :'<div class="audio-loading">جارٍ تجهيز مشغّل التسجيل…</div>')+'</div>'
+      :'<div class="card session-audio"><h3>تسميع الطالب الصوتي</h3><p>لم يرسل الطالب تسجيلًا صوتيًا لهذا الورد بعد.</p></div>')+
     '<div class="sec"><h2>تصنيف الخطأ</h2></div><div class="chips">'+cats+'</div>'+sessionStatus+pages+
     '<div class="sec"><h2>أخطاء الورد ('+ar(errs.length)+')</h2></div>'+
     '<div style="display:flex;flex-direction:column;gap:9px">'+errList+'</div>'+
@@ -1251,8 +1394,92 @@ window.sessionDecide=async function(approve){
   loading(false);
 };
 
-/* ===== التسميع الصوتي المرسَل ===== */
+/* ===== التسميع الصوتي: بطاقة تسجيل حية + مشغلات المعلم ===== */
+var audioUrlCache={};
+function audioSentAt(w){
+  if(!w)return "";
+  if(w.audio_sent_at)return w.audio_sent_at;
+  var m=String(w.audio_path||"").match(/-(\d{12,})\.[a-z0-9]+$/i);
+  if(m){ var d=new Date(parseInt(m[1],10)); if(!isNaN(d.getTime()))return d.toISOString(); }
+  return w.updated_at||w.requested_at||"";
+}
+async function signedAudioUrl(path){
+  if(!path)return "";
+  var hit=audioUrlCache[path];
+  if(hit&&hit.url&&hit.expires>Date.now()+60000)return hit.url;
+  if(hit&&hit.promise)return hit.promise;
+  var promise=(async function(){
+    var s=await sbFetch("/storage/v1/object/sign/recitations/"+path,
+      {method:"POST",body:{expiresIn:3600}});
+    if(!s||!s.signedURL)throw new Error("تعذر تجهيز رابط التسجيل الصوتي");
+    var url=SB_URL+"/storage/v1"+s.signedURL;
+    audioUrlCache[path]={url:url,expires:Date.now()+55*60*1000};
+    return url;
+  })();
+  audioUrlCache[path]={promise:promise};
+  try{ return await promise; }
+  catch(e){ delete audioUrlCache[path]; throw e; }
+}
+function ensureWardAudio(w,page){
+  if(!w||!w.audio_path)return;
+  var hit=audioUrlCache[w.audio_path];
+  if(hit&&(hit.url||hit.promise||hit.error))return;
+  audioUrlCache[w.audio_path]={loading:true};
+  signedAudioUrl(w.audio_path).then(function(){
+    if(window.__rattelPage===page&&!livePageBusy())renderReal(page,true);
+  }).catch(function(e){
+    audioUrlCache[w.audio_path]={error:netErr(e)};
+    if(window.__rattelPage===page&&!livePageBusy())renderReal(page,true);
+  });
+}
+function wardAudioPlayer(w,page){
+  if(!w||!w.audio_path)return "";
+  ensureWardAudio(w,page);
+  var hit=audioUrlCache[w.audio_path]||{};
+  if(hit.url)return '<audio controls preload="metadata" src="'+esc(hit.url)+'"></audio>';
+  if(hit.error)return '<div class="rec-error">'+esc(hit.error)+'</div>'+
+    '<button class="btn ghost" onclick="retryWardAudio(\''+w.id+'\',\''+page+'\')">إعادة فتح التسجيل</button>';
+  return '<div class="audio-loading">جارٍ تجهيز مشغّل التسجيل…</div>';
+}
+window.retryWardAudio=function(wardId,page){
+  var w=wardById(wardId); if(!w||!w.audio_path)return;
+  delete audioUrlCache[w.audio_path];
+  ensureWardAudio(w,page||window.__rattelPage||"dash");
+  renderReal(page||window.__rattelPage||"dash",true);
+};
+window.retrySessionAudio=function(){
+  var w=wardById(sessionState.wardId); if(!w)return;
+  if(w.audio_path)delete audioUrlCache[w.audio_path];
+  sessionState.audioUrl=""; sessionState.audioError="";
+  renderReal("session",true);
+  signedAudioUrl(w.audio_path).then(function(url){
+    sessionState.audioUrl=url; renderReal("session",true);
+  }).catch(function(e){ sessionState.audioError=netErr(e); renderReal("session",true); });
+};
+function audioInboxSection(){
+  var items=(cache.wards||[]).filter(function(w){return !!w.audio_path;}).slice();
+  items.sort(function(a,b){
+    return String(audioSentAt(b)).localeCompare(String(audioSentAt(a)));
+  });
+  items=items.slice(0,20);
+  var body=items.length?items.map(function(w){
+    var p=planOf(w);
+    return '<div class="card audio-item"><div class="audio-item-head">'+
+      '<span class="avatar">'+esc((studentName(w.student_id)||"ط").charAt(0))+'</span>'+
+      '<span class="pinfo"><b>'+esc(studentName(w.student_id))+'</b><small>'+
+      esc(PLAN_NAMES[p.type]||"ورد")+' · ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)+
+      '<br>أُرسل: '+esc(fmtDateTime(audioSentAt(w)))+'</small></span>'+pillFor(w.status)+'</div>'+
+      wardAudioPlayer(w,"dash")+
+      '<div class="audio-item-actions"><button class="btn" onclick="openSession(\''+w.id+'\')">فتح جلسة التسميع</button></div></div>';
+  }).join(""):emptyBox("لا تسميعات صوتية واصلة بعد. عندما يرسل طالب تسجيله سيظهر هنا فورًا مع مشغّل مباشر.");
+  return '<div class="sec"><h2>التسميعات الصوتية الواصلة</h2><span>'+ar(items.length)+'</span></div>'+
+    '<div class="audio-inbox">'+body+'</div>';
+}
+
 var recorder=null,recChunks=[],recWardId=null;
+var recState={wardId:null,phase:"idle",blob:null,url:"",duration:0,elapsed:0,
+  startedAt:0,stream:null,audioCtx:null,analyser:null,raf:0,timer:0,
+  uploadPct:0,sentAt:"",error:"",finishing:false,cancelling:false};
 function micErrorMessage(e){
   var n=(e&&e.name)||"";
   if(n==="NotAllowedError"||n==="SecurityError")
@@ -1264,7 +1491,6 @@ function micErrorMessage(e){
   return "تعذر فتح الميكروفون"+(n?" ("+n+")":"")+"، حاول مرة أخرى";
 }
 async function ensureMicPermission(){
-  /* داخل التطبيق: اطلب صلاحية أندرويد وقت التسجيل وانتظر قرار المستخدم */
   try{
     if(!window.Android||!Android.hasMicPermission)return true;
     if(Android.hasMicPermission())return true;
@@ -1276,45 +1502,277 @@ async function ensureMicPermission(){
     return false;
   }catch(e){ return true; }
 }
-window.toggleRecord=async function(wardId,btn){
-  if(recorder&&recorder.state==="recording"){recorder.stop();return;}
-  if(!navigator.mediaDevices||!window.MediaRecorder){toast("التسجيل غير مدعوم على هذا الجهاز");return;}
+function recElapsedNow(){
+  var base=recState.elapsed||0;
+  if(recState.phase==="recording"&&recState.startedAt)
+    base+=(Date.now()-recState.startedAt)/1000;
+  return base;
+}
+function recWaveBars(){
+  var out="";
+  for(var i=0;i<28;i++)out+='<i style="height:'+(10+((i*7)%18))+'px"></i>';
+  return out;
+}
+function recitationCard(w){
+  if(recState.wardId!==w.id&&["idle","sent","error"].indexOf(recState.phase)>=0){
+    recState={wardId:w.id,phase:"idle",blob:null,url:"",duration:0,elapsed:0,startedAt:0,
+      stream:null,audioCtx:null,analyser:null,raf:0,timer:0,uploadPct:0,sentAt:"",error:"",
+      finishing:false,cancelling:false};
+  }
+  var phase=recState.wardId===w.id?recState.phase:"idle";
+  var stateLabel=phase==="recording"?"جارٍ التسجيل":phase==="paused"?"متوقف مؤقتًا":
+    phase==="starting"?"فتح الميكروفون":phase==="preview"?"معاينة قبل الإرسال":
+    phase==="uploading"?"جارٍ الإرسال":phase==="sent"?"تم الإرسال":
+    w.audio_path?"يوجد تسجيل مرسَل":"جاهز للتسجيل";
+  var stateCls=(phase==="recording"||phase==="paused"||phase==="starting")?" live":
+    (phase==="sent"||w.audio_path)?" sent":"";
+  var body="";
+  if(phase==="starting"){
+    body='<div class="rec-main"><button class="mic-btn starting" disabled aria-label="جارٍ فتح الميكروفون">'+micIcon()+'</button>'+
+      '<p class="rec-hint"><b>جارٍ فتح الميكروفون…</b><br>اسمح بالإذن إن ظهر لك، ثم ابدأ التسميع فور ظهور المؤقّت والموجة.</p></div>';
+  }else if(phase==="recording"||phase==="paused"){
+    body='<div class="rec-live'+(phase==="paused"?" paused":"")+'"><div class="rec-live-top">'+
+      '<div class="rec-live-label"><span class="rec-dot"></span>'+(phase==="paused"?"التسجيل متوقف مؤقتًا":"جارٍ التسجيل الآن")+'</div>'+
+      '<div class="rec-timer" id="recTimer">'+fmtDuration(recElapsedNow())+'</div></div>'+
+      '<div class="rec-wave" id="recWave" aria-hidden="true">'+recWaveBars()+'</div>'+
+      '<p style="margin:4px 0 0;color:#d7e8e6;line-height:1.8;position:relative;z-index:1">'+
+      (phase==="paused"?"اضغط «استئناف» للمتابعة من نفس المكان، أو «إنهاء» لسماع التسجيل قبل إرساله.":
+        "سمّع وردك الآن؛ الموجة تتحرك مع صوتك حتى تطمئن أن الميكروفون يعمل.")+'</p>'+
+      '<div class="rec-actions">'+
+      (phase==="paused"
+        ?'<button class="btn ghost" onclick="resumeRecitation()">استئناف التسجيل</button>'
+        :'<button class="btn ghost" onclick="pauseRecitation()">إيقاف مؤقت</button>')+
+      '<button class="btn" onclick="finishRecitation()">إنهاء ومعاينة</button></div>'+
+      '<button class="rec-cancel" onclick="cancelRecitation()">إلغاء هذا التسجيل</button></div>';
+  }else if(phase==="preview"&&recState.url){
+    body='<div class="rec-preview"><b>استمع إلى تسميعك قبل الإرسال</b>'+
+      '<small>المدة '+fmtDuration(recState.duration)+' · لن يصل إلى المعلم إلا بعد ضغط «إرسال التسميع للمعلم».</small>'+
+      '<audio controls preload="metadata" src="'+esc(recState.url)+'"></audio>'+
+      (recState.error?'<div class="rec-error">'+esc(recState.error)+' يمكنك المحاولة مرة أخرى دون إعادة التسجيل.</div>':"")+
+      '<div class="rec-send-actions"><button class="btn" onclick="sendRecitation()">إرسال التسميع للمعلم</button>'+
+      '<button class="btn ghost" onclick="rerecordRecitation()">إعادة التسجيل</button></div></div>';
+  }else if(phase==="uploading"){
+    body='<div class="rec-upload"><div class="rec-upload-row"><span>جارٍ رفع التسميع إلى المعلم…</span>'+
+      '<span id="recUploadPct">'+ar(Math.round(recState.uploadPct))+'٪</span></div>'+
+      '<div class="rec-upload-track"><i id="recUploadBar" style="width:'+Math.max(2,Math.min(100,recState.uploadPct))+'%"></i></div>'+
+      '<p class="rec-hint" style="text-align:start;margin-inline:0">ابقَ في هذه الشاشة لحظات حتى تظهر رسالة «تم الإرسال».</p></div>';
+  }else if(phase==="sent"){
+    body='<div class="rec-sentbox"><b>تم إرسال تسميعك إلى المعلم بنجاح</b>'+
+      '<small>وقت الإرسال: '+esc(fmtDateTime(recState.sentAt||audioSentAt(w)))+
+      ' · سيجده المعلم في «التسميعات الصوتية الواصلة» وفي جلسة التسميع.</small>'+
+      (recState.url?'<audio controls preload="metadata" src="'+esc(recState.url)+'"></audio>':wardAudioPlayer(w,"home"))+
+      '</div><div class="rec-main"><button class="mic-btn" onclick="startRecitation(\''+w.id+'\')" aria-label="تسجيل بديل">'+micIcon()+'</button>'+
+      '<p class="rec-hint">تريد تغييره؟ اضغط الميكروفون لتسجيل بديل، ولن يُستبدل الحالي إلا بعد إرسال الجديد.</p></div>';
+  }else{
+    var existing=w.audio_path?'<div class="rec-existing"><b>تسجيلك المرسَل لهذا الورد</b>'+
+      '<small>أُرسل: '+esc(fmtDateTime(audioSentAt(w)))+' · يمكنك الاستماع إليه أو استبداله بتسجيل جديد.</small>'+
+      wardAudioPlayer(w,"home")+'</div>':"";
+    body=(recState.error?'<div class="rec-error">'+esc(recState.error)+'</div>':"")+existing+
+      '<div class="rec-main"><button class="mic-btn" onclick="startRecitation(\''+w.id+'\')" aria-label="بدء تسجيل التسميع">'+micIcon()+'</button>'+
+      '<p class="rec-hint"><b>'+(w.audio_path?"اضغط الميكروفون لاستبدال التسجيل":"اضغط الميكروفون وابدأ التسميع")+'</b><br>'+
+      'سيظهر مؤقّت وموجة صوت حية، وبعد الإنهاء تسمع التسجيل أولًا ثم ترسله للمعلم.</p></div>';
+  }
+  return '<div class="card rec-card"><div class="rec-head">'+cardIcon("mic","gold")+
+    '<span class="pinfo"><h3>التسميع الصوتي</h3><p>'+esc(PLAN_NAMES[planOf(w).type]||"الورد")+
+    ' · ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)+'</p></span>'+
+    '<span class="rec-state'+stateCls+'">'+esc(stateLabel)+'</span></div>'+body+'</div>';
+}
+function micIcon(){
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2.5" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/></svg>';
+}
+function stopRecVisuals(){
+  if(recState.raf)cancelAnimationFrame(recState.raf);
+  if(recState.timer)clearInterval(recState.timer);
+  recState.raf=0; recState.timer=0;
+}
+function cleanupRecStream(){
+  stopRecVisuals();
+  if(recState.stream)recState.stream.getTracks().forEach(function(t){t.stop();});
+  recState.stream=null; recState.analyser=null;
+  if(recState.audioCtx){ try{recState.audioCtx.close();}catch(e){} recState.audioCtx=null; }
+}
+function drawRecWave(){
+  var wave=document.getElementById("recWave");
+  if(!wave||recState.phase!=="recording")return;
+  var bars=wave.children, levels=[];
+  if(recState.analyser){
+    var data=new Uint8Array(recState.analyser.frequencyBinCount);
+    recState.analyser.getByteFrequencyData(data);
+    for(var i=0;i<bars.length;i++){
+      var idx=Math.floor(Math.pow(i/bars.length,1.35)*data.length*.72)+2;
+      levels.push(data[Math.min(data.length-1,idx)]/255);
+    }
+  }else{
+    var t=Date.now()/180;
+    for(var j=0;j<bars.length;j++)levels.push(.25+.55*Math.abs(Math.sin(t+j*.55)));
+  }
+  for(var k=0;k<bars.length;k++){
+    var h=8+Math.pow(levels[k]||0,1.25)*66;
+    bars[k].style.height=h.toFixed(1)+"px";
+  }
+  recState.raf=requestAnimationFrame(drawRecWave);
+}
+function startRecVisuals(){
+  stopRecVisuals();
+  recState.timer=setInterval(function(){
+    var el=document.getElementById("recTimer");
+    if(el)el.textContent=fmtDuration(recElapsedNow());
+  },250);
+  drawRecWave();
+}
+window.startRecitation=async function(wardId){
+  if(["starting","recording","paused","uploading"].indexOf(recState.phase)>=0)return;
+  if(!navigator.mediaDevices||!window.MediaRecorder){
+    recState.wardId=wardId; recState.phase="error";
+    recState.error="التسجيل الصوتي غير مدعوم على هذا الجهاز أو المتصفح.";
+    renderReal("home",true); return;
+  }
+  if(recState.url&&recState.phase!=="sent"){ try{URL.revokeObjectURL(recState.url);}catch(e){} }
+  recState={wardId:wardId,phase:"starting",blob:null,url:"",duration:0,elapsed:0,startedAt:0,
+    stream:null,audioCtx:null,analyser:null,raf:0,timer:0,uploadPct:0,sentAt:"",error:"",
+    finishing:false,cancelling:false};
+  recWardId=wardId; recChunks=[];
+  renderReal("home",true);
   if(!(await ensureMicPermission())){
-    toast("إذن الميكروفون مرفوض، اسمح لرُتِّل بالميكروفون من إعدادات أندرويد ثم حاول مرة أخرى");
-    return;
+    recState.phase="error";
+    recState.error="إذن الميكروفون مرفوض. اسمح لرُتِّل بالميكروفون من إعدادات أندرويد، ثم اضغط الميكروفون مرة أخرى.";
+    renderReal("home",true); return;
   }
   try{
     var stream=await navigator.mediaDevices.getUserMedia({audio:true});
-    recChunks=[];recWardId=wardId;
+    recState.stream=stream;
+    try{
+      var AC=window.AudioContext||window.webkitAudioContext;
+      if(AC){
+        recState.audioCtx=new AC();
+        var source=recState.audioCtx.createMediaStreamSource(stream);
+        recState.analyser=recState.audioCtx.createAnalyser();
+        recState.analyser.fftSize=256;
+        recState.analyser.smoothingTimeConstant=.72;
+        source.connect(recState.analyser);
+        if(recState.audioCtx.state==="suspended")recState.audioCtx.resume();
+      }
+    }catch(e){ recState.analyser=null; }
     recorder=new MediaRecorder(stream);
-    recorder.ondataavailable=function(e){if(e.data.size)recChunks.push(e.data);};
-    recorder.onstop=async function(){
-      stream.getTracks().forEach(function(t){t.stop();});
-      var blob=new Blob(recChunks,{type:recorder.mimeType||"audio/webm"});
-      await uploadRecitation(wardId,blob);
+    recorder.ondataavailable=function(e){if(e.data&&e.data.size)recChunks.push(e.data);};
+    recorder.onerror=function(){
+      cleanupRecStream();
+      recState.phase="error"; recState.error="حدث خطأ أثناء التسجيل، حاول مرة أخرى.";
+      renderReal("home",true);
     };
-    recorder.start();
-    toast("جارٍ التسجيل… اضغط الزر مرة أخرى للإيقاف والإرسال");
-    if(btn)btn.textContent="إيقاف وإرسال التسجيل";
-  }catch(e){toast(micErrorMessage(e));}
+    recorder.onstop=function(){
+      var wasCancel=recState.cancelling;
+      var blob=new Blob(recChunks,{type:(recorder&&recorder.mimeType)||"audio/webm"});
+      cleanupRecStream();
+      if(wasCancel){
+        recState.phase="idle"; recState.blob=null; recState.url=""; recState.elapsed=0;
+        renderReal("home",true); toast("أُلغي التسجيل ولم يُرسل شيء"); return;
+      }
+      recState.blob=blob;
+      recState.duration=recState.elapsed;
+      recState.url=URL.createObjectURL(blob);
+      recState.phase="preview";
+      buzz(35); renderReal("home",true);
+    };
+    recorder.start(250);
+    recState.phase="recording"; recState.startedAt=Date.now(); recState.elapsed=0;
+    buzz(25); renderReal("home",true); startRecVisuals();
+  }catch(e){
+    cleanupRecStream();
+    recState.phase="error"; recState.error=micErrorMessage(e);
+    renderReal("home",true);
+  }
 };
-async function uploadRecitation(wardId,blob){
-  loading(true);
+window.pauseRecitation=function(){
+  if(!recorder||recState.phase!=="recording")return;
+  if(!recorder.pause){ toast("الإيقاف المؤقت غير مدعوم على هذا الجهاز؛ أنهِ التسجيل أو ألغِه"); return; }
+  recState.elapsed=recElapsedNow(); recState.startedAt=0;
+  recorder.pause(); recState.phase="paused";
+  stopRecVisuals(); buzz(15); renderReal("home",true);
+};
+window.resumeRecitation=function(){
+  if(!recorder||recState.phase!=="paused")return;
+  recorder.resume(); recState.phase="recording"; recState.startedAt=Date.now();
+  buzz(15); renderReal("home",true); startRecVisuals();
+};
+window.finishRecitation=function(){
+  if(!recorder||["recording","paused"].indexOf(recState.phase)<0)return;
+  recState.elapsed=recElapsedNow(); recState.startedAt=0;
+  recState.finishing=true; stopRecVisuals();
+  try{ recorder.stop(); }catch(e){
+    cleanupRecStream(); recState.phase="error";
+    recState.error="تعذر إنهاء التسجيل، حاول مرة أخرى."; renderReal("home",true);
+  }
+};
+window.cancelRecitation=function(){
+  if(!recorder||["recording","paused"].indexOf(recState.phase)<0)return;
+  recState.cancelling=true; stopRecVisuals();
+  try{ recorder.stop(); }catch(e){ cleanupRecStream(); recState.phase="idle"; renderReal("home",true); }
+};
+window.rerecordRecitation=function(){
+  var wardId=recState.wardId;
+  if(recState.url){ try{URL.revokeObjectURL(recState.url);}catch(e){} }
+  recState.phase="idle"; recState.blob=null; recState.url="";
+  window.startRecitation(wardId);
+};
+window.toggleRecord=function(wardId){
+  if(recState.phase==="recording"||recState.phase==="paused")window.finishRecitation();
+  else window.startRecitation(wardId);
+};
+function uploadBlobWithProgress(path,blob,onProgress){
+  return new Promise(function(resolve,reject){
+    var xhr=new XMLHttpRequest();
+    xhr.open("POST",SB_URL+"/storage/v1/object/recitations/"+path,true);
+    xhr.setRequestHeader("apikey",SB_KEY);
+    xhr.setRequestHeader("Authorization","Bearer "+session.access_token);
+    xhr.setRequestHeader("Content-Type",blob.type||"audio/webm");
+    xhr.setRequestHeader("x-upsert","true");
+    xhr.upload.onprogress=function(e){
+      if(e.lengthComputable)onProgress(Math.round(e.loaded*100/e.total));
+      else onProgress(Math.min(90,(recState.uploadPct||0)+8));
+    };
+    xhr.onload=function(){
+      if(xhr.status>=200&&xhr.status<300){ onProgress(100); resolve(); }
+      else reject(new Error("تعذر رفع التسجيل ("+xhr.status+") — تأكد من تشغيل قسم التخزين في قاعدة البيانات"));
+    };
+    xhr.onerror=function(){ reject(new Error("Failed to fetch")); };
+    xhr.send(blob);
+  });
+}
+window.sendRecitation=async function(){
+  var wardId=recState.wardId, blob=recState.blob;
+  if(!wardId||!blob||recState.phase!=="preview")return;
+  recState.phase="uploading"; recState.uploadPct=0; recState.error="";
+  renderReal("home",true);
   try{
     var ext=(blob.type.indexOf("mp4")>=0||blob.type.indexOf("aac")>=0)?"m4a":"webm";
     var path=profile.id+"/"+wardId+"-"+Date.now()+"."+ext;
-    var res=await fetch(SB_URL+"/storage/v1/object/recitations/"+path,{
-      method:"POST",
-      headers:{"apikey":SB_KEY,"Authorization":"Bearer "+session.access_token,
-        "Content-Type":blob.type||"audio/webm","x-upsert":"true"},
-      body:blob});
-    if(!res.ok)throw new Error("تعذر رفع التسجيل ("+res.status+") — تأكد من تشغيل قسم التخزين");
-    await rpc("set_ward_audio",{p_ward_id:wardId,p_path:path});
-    toast("أُرسل تسميعك الصوتي للمعلم");
-    await loadRealData();renderReal("home");
-  }catch(e){toast(netErr(e));}
-  loading(false);
-}
+    await uploadBlobWithProgress(path,blob,function(pct){
+      recState.uploadPct=pct;
+      var bar=document.getElementById("recUploadBar"),label=document.getElementById("recUploadPct");
+      if(bar)bar.style.width=Math.max(2,Math.min(100,pct))+"%";
+      if(label)label.textContent=ar(Math.round(pct))+"٪";
+    });
+    var rows=await rpc("set_ward_audio",{p_ward_id:wardId,p_path:path});
+    var saved=Array.isArray(rows)?rows[0]:rows;
+    recState.sentAt=(saved&&saved.audio_sent_at)||new Date().toISOString();
+    recState.phase="sent"; recState.uploadPct=100;
+    var w=wardById(wardId);
+    if(w){ w.audio_path=path; w.audio_sent_at=recState.sentAt; }
+    delete audioUrlCache[path];
+    buzz([35,40,35]);
+    try{ await loadRealData(); }catch(e){}
+    var fresh=wardById(wardId);
+    if(fresh&&!fresh.audio_sent_at)fresh.audio_sent_at=recState.sentAt;
+    renderReal("home",true);
+    toast("تم إرسال تسميعك الصوتي للمعلم");
+  }catch(e){
+    recState.phase="preview";
+    recState.error=netErr(e);
+    renderReal("home",true);
+    toast(netErr(e));
+  }
+};
 
 /* ===== المكافآت ===== */
 function rewardsPage(){

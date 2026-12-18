@@ -26,6 +26,8 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import org.json.JSONObject;
+
 public class MainActivity extends Activity {
     private WebView webView;
     private PermissionRequest pendingWebPermission;
@@ -34,6 +36,7 @@ public class MainActivity extends Activity {
     private static final String NOTIFICATION_CHANNEL_ID = "rattel_updates";
     private static int nextNotificationId = 1000;
     private long updateDownloadId = -1;
+    private String pendingNotificationDestination = "";
     private BroadcastReceiver downloadReceiver;
 
     @Override
@@ -63,7 +66,44 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new AndroidBridge(), "Android");
         webView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         setContentView(webView);
+        captureNotificationDestination(getIntent());
         webView.loadUrl("file:///android_asset/index.html");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureNotificationDestination(intent);
+        deliverNotificationDestination();
+    }
+
+    private void captureNotificationDestination(Intent intent) {
+        if (intent == null || !intent.hasExtra("rattel_notif_type")) return;
+        try {
+            JSONObject dest = new JSONObject();
+            dest.put("id", intent.getStringExtra("rattel_notif_id"));
+            dest.put("type", intent.getStringExtra("rattel_notif_type"));
+            dest.put("ward_id", intent.getStringExtra("rattel_ward_id"));
+            dest.put("plan_id", intent.getStringExtra("rattel_plan_id"));
+            dest.put("reward_id", intent.getStringExtra("rattel_reward_id"));
+            dest.put("title", intent.getStringExtra("rattel_notif_title"));
+            dest.put("body", intent.getStringExtra("rattel_notif_body"));
+            pendingNotificationDestination = dest.toString();
+        } catch (Exception ignored) {
+            pendingNotificationDestination = "";
+        }
+    }
+
+    private void deliverNotificationDestination() {
+        if (webView == null || pendingNotificationDestination.isEmpty()) return;
+        String payload = pendingNotificationDestination;
+        pendingNotificationDestination = "";
+        String script = "!!(window.__rattelNotificationDestination && " +
+                "(window.__rattelNotificationDestination(" + JSONObject.quote(payload) + "), true));";
+        webView.evaluateJavascript(script, value -> {
+            if (!"true".equals(value)) pendingNotificationDestination = payload;
+        });
     }
 
     private boolean hasMicPermission() {
@@ -120,14 +160,32 @@ public class MainActivity extends Activity {
     }
 
     private void showSystemNotification(String title, String body) {
+        showSystemNotification(title, body, "", "", "", "", "");
+    }
+
+    private void showSystemNotification(String title, String body, String type,
+                                        String wardId, String planId, String rewardId,
+                                        String notificationId) {
         if (!hasNotificationPermission()) return;
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.putExtra("rattel_notif_id", notificationId == null ? "" : notificationId);
+        intent.putExtra("rattel_notif_type", type == null ? "" : type);
+        intent.putExtra("rattel_ward_id", wardId == null ? "" : wardId);
+        intent.putExtra("rattel_plan_id", planId == null ? "" : planId);
+        intent.putExtra("rattel_reward_id", rewardId == null ? "" : rewardId);
+        intent.putExtra("rattel_notif_title", title == null ? "" : title);
+        intent.putExtra("rattel_notif_body", body == null ? "" : body);
+        /* data مميز + requestCode مختلف حتى لا تخلط PendingIntent وجهات الإشعارات */
+        String key = (notificationId == null || notificationId.isEmpty())
+                ? String.valueOf(nextNotificationId) : notificationId;
+        intent.setData(Uri.parse("rattel://notification/" + Uri.encode(key)));
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
-        PendingIntent pending = PendingIntent.getActivity(this, 0, intent, flags);
+        PendingIntent pending = PendingIntent.getActivity(
+                this, key.hashCode(), intent, flags);
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
                 : new Notification.Builder(this);
@@ -244,6 +302,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void showNotification(final String title, final String body) {
             runOnUiThread(() -> showSystemNotification(title, body));
+        }
+
+        @JavascriptInterface
+        public void showNotificationDest(final String title, final String body,
+                                         final String type, final String wardId,
+                                         final String planId, final String rewardId,
+                                         final String notificationId) {
+            runOnUiThread(() -> showSystemNotification(
+                    title, body, type, wardId, planId, rewardId, notificationId));
+        }
+
+        @JavascriptInterface
+        public String consumeNotificationDestination() {
+            String payload = pendingNotificationDestination;
+            pendingNotificationDestination = "";
+            return payload;
         }
 
         @JavascriptInterface
