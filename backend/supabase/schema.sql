@@ -1014,3 +1014,61 @@ DROP TRIGGER IF EXISTS trg_notify_reward_change ON public.rewards;
 CREATE TRIGGER trg_notify_reward_change
 AFTER INSERT OR UPDATE OF status ON public.rewards
 FOR EACH ROW EXECUTE FUNCTION public.notify_reward_change();
+
+-- ===========================================================================
+-- حذف التسميع الصوتي بيد المعلم/المدير
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم على مشروع Supabase حتى يعمل
+-- زر «حذف التسجيل»؛ قبله يعرض التطبيق تنبيهًا بذلك بدل الفشل الصامت.
+-- ===========================================================================
+ALTER TABLE public.wards
+    ADD COLUMN IF NOT EXISTS audio_sent_at TIMESTAMPTZ;
+ALTER TABLE public.notifications
+    ADD COLUMN IF NOT EXISTS plan_id UUID REFERENCES public.plans(id) ON DELETE SET NULL;
+
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+    'ward_requested', 'audio_recitation', 'audio_deleted', 'ward_approved',
+    'ward_needs_repeat', 'far_review_due', 'error_corrected', 'reward_earned',
+    'invite', 'system', 'plan_updated'));
+
+-- المعلم/المدير يحذف ملف تسجيل طالبِه من Storage (الطالب يحذف ملفاته أصلًا).
+DROP POLICY IF EXISTS recitations_teacher_delete ON storage.objects;
+CREATE POLICY recitations_teacher_delete ON storage.objects FOR DELETE TO authenticated
+    USING (bucket_id = 'recitations'
+           AND (public.is_admin()
+                OR public.is_teacher_of(((storage.foldername(name))[1])::UUID)));
+
+-- مسح ربط التسجيل بالورد وإشعار الطالب، وإرجاع مسار الملف ليحذفه التطبيق
+-- من Storage. المنفذ: مدير أو معلم الطالب فقط.
+CREATE OR REPLACE FUNCTION public.delete_ward_audio(p_ward_id UUID)
+RETURNS TEXT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_ward public.wards%ROWTYPE;
+    v_old_path TEXT;
+BEGIN
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    IF NOT (public.is_admin() OR public.is_teacher_of(v_ward.student_id)) THEN
+        RAISE EXCEPTION 'حذف التسجيل للمعلم أو المدير فقط';
+    END IF;
+    IF v_ward.audio_path IS NULL THEN
+        RAISE EXCEPTION 'لا يوجد تسجيل صوتي لهذا الورد';
+    END IF;
+    v_old_path := v_ward.audio_path;
+
+    UPDATE public.wards
+       SET audio_path = NULL, audio_sent_at = NULL
+     WHERE id = p_ward_id;
+
+    INSERT INTO public.notifications (user_id, type, title, body, ward_id, plan_id)
+    VALUES (
+        v_ward.student_id, 'audio_deleted', 'حُذف تسجيلك الصوتي',
+        'حذف معلمك تسجيلك لورد ' || v_ward.seq::TEXT ||
+        ' (الصفحات ' || v_ward.page_from::TEXT || '–' ||
+        v_ward.page_to::TEXT || '). يمكنك تسجيل تسميع جديد وإرساله.',
+        p_ward_id, v_ward.plan_id);
+    RETURN v_old_path;
+END $$;
+REVOKE ALL ON FUNCTION public.delete_ward_audio(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.delete_ward_audio(UUID) TO authenticated;
