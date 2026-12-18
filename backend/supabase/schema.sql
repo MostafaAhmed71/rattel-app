@@ -773,3 +773,123 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.create_invite(TEXT, UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_invite(TEXT, UUID) TO authenticated;
+
+-- ===== تعديل الخطة: إعادة حساب المتبقي فقط دون مساس بالسجلات =====
+-- تُحفظ كما هي: الأوراد المعتمدة، وطلبات التسميع القائمة (requested/needs_repeat)،
+-- وأي ورد مرتبط بخطأ أو تسجيل صوتي. تُحذف فقط الأوراد المقفولة/الجاهزة
+-- الخالية من الأخطاء والتسجيلات، وتُولَّد أوراد جديدة للنطاق المعدَّل
+-- متخطيةً صفحات الأوراد المحفوظة. الأخطاء والمكافآت لا تُمس أصلًا.
+ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_type_check;
+ALTER TABLE public.notifications ADD CONSTRAINT notifications_type_check CHECK (type IN (
+    'ward_requested', 'ward_approved', 'ward_needs_repeat', 'far_review_due',
+    'error_corrected', 'reward_earned', 'invite', 'system', 'plan_updated'));
+CREATE OR REPLACE FUNCTION public.update_plan_with_wards(
+    p_plan_id UUID,
+    p_page_from INT, p_page_to INT,
+    p_amount TEXT DEFAULT 'full_page',
+    p_days SMALLINT[] DEFAULT '{0,1,2,3,4,5,6}',
+    p_direction TEXT DEFAULT 'ascending',
+    p_starts_on DATE DEFAULT CURRENT_DATE,
+    p_surah_from INT DEFAULT NULL, p_surah_to INT DEFAULT NULL)
+RETURNS public.plans
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_plan public.plans%ROWTYPE;
+    v_step NUMERIC := CASE p_amount
+        WHEN 'half_page' THEN 0.5 WHEN 'full_page' THEN 1
+        WHEN 'two_pages' THEN 2 WHEN 'quarter_juz' THEN 5 ELSE 1 END;
+    v_lo INT := LEAST(p_page_from, p_page_to);
+    v_hi INT := GREATEST(p_page_from, p_page_to);
+    v_pos NUMERIC;
+    v_seq INT;
+    v_due DATE;
+    v_from INT; v_to INT;
+    v_preserved INT;
+    v_open INT;
+    v_last_due DATE;
+    v_first_new BOOLEAN := TRUE;
+    v_today DATE := (now() AT TIME ZONE 'Asia/Riyadh')::DATE;
+BEGIN
+    SELECT * INTO v_plan FROM public.plans WHERE id = p_plan_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الخطة غير موجودة'; END IF;
+    IF NOT (public.is_teacher_of(v_plan.student_id) OR public.is_admin()) THEN
+        RAISE EXCEPTION 'تعديل الخطة لمعلم الطالب أو المدير فقط';
+    END IF;
+    IF p_amount NOT IN ('half_page', 'full_page', 'two_pages', 'quarter_juz') THEN
+        RAISE EXCEPTION 'مقدار الورد غير صحيح';
+    END IF;
+    IF p_direction NOT IN ('ascending', 'descending') THEN
+        RAISE EXCEPTION 'اتجاه الخطة غير صحيح';
+    END IF;
+    IF p_days IS NULL OR array_length(p_days, 1) IS NULL THEN
+        p_days := '{0,1,2,3,4,5,6}';
+    END IF;
+
+    -- الأوراد المحفوظة: معتمدة/قيد التسميع/مرتبطة بخطأ أو تسجيل
+    SELECT COUNT(*), COALESCE(MAX(seq), 0), MAX(due_on),
+           COUNT(*) FILTER (WHERE status IN ('requested', 'needs_repeat', 'ready'))
+      INTO v_preserved, v_seq, v_last_due, v_open
+      FROM public.wards w
+     WHERE w.plan_id = p_plan_id
+       AND (w.status IN ('approved', 'requested', 'needs_repeat')
+            OR w.audio_path IS NOT NULL
+            OR EXISTS (SELECT 1 FROM public.errors e WHERE e.ward_id = w.id));
+
+    -- حذف المتبقي القابل لإعادة الحساب فقط
+    DELETE FROM public.wards w
+     WHERE w.plan_id = p_plan_id
+       AND w.status IN ('locked', 'ready')
+       AND w.audio_path IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.errors e WHERE e.ward_id = w.id);
+
+    UPDATE public.plans
+       SET surah_from = p_surah_from, surah_to = p_surah_to,
+           page_from = v_lo, page_to = v_hi, amount = p_amount,
+           days = p_days, direction = p_direction,
+           starts_on = CASE WHEN v_preserved = 0 THEN p_starts_on ELSE starts_on END,
+           updated_at = now()
+     WHERE id = p_plan_id
+     RETURNING * INTO v_plan;
+
+    -- بداية تواريخ المتبقي: التاريخ المختار، أو بعد آخر ورد محفوظ/اليوم أيهما أبعد
+    v_due := p_starts_on;
+    IF v_preserved > 0 THEN
+        v_due := GREATEST(v_due, v_last_due + 1, v_today);
+    END IF;
+
+    v_pos := CASE WHEN p_direction = 'descending' THEN v_hi + 1 - v_step ELSE v_lo END;
+    WHILE (p_direction <> 'descending' AND v_pos <= v_hi)
+       OR (p_direction = 'descending' AND v_pos + v_step - 1 >= v_lo) LOOP
+        v_from := GREATEST(v_lo, FLOOR(v_pos)::INT);
+        v_to := LEAST(v_hi, CEIL(v_pos + v_step - 0.5)::INT);
+        -- تخطي ما تغطيه الأوراد المحفوظة حتى لا يتكرر ورد معتمد/قائم
+        IF NOT EXISTS (
+            SELECT 1 FROM public.wards w
+             WHERE w.plan_id = p_plan_id
+               AND w.page_from <= v_to AND w.page_to >= v_from) THEN
+            v_seq := v_seq + 1;
+            WHILE NOT (EXTRACT(DOW FROM v_due)::SMALLINT = ANY (p_days)) LOOP
+                v_due := v_due + 1;
+            END LOOP;
+            INSERT INTO public.wards (plan_id, student_id, seq, page_from, page_to, due_on, status)
+            VALUES (p_plan_id, v_plan.student_id, v_seq, v_from, v_to, v_due,
+                    CASE WHEN v_first_new AND v_open = 0 THEN 'ready' ELSE 'locked' END);
+            v_first_new := FALSE;
+            v_due := v_due + 1;
+        END IF;
+        v_pos := v_pos + CASE WHEN p_direction = 'descending' THEN -v_step ELSE v_step END;
+        EXIT WHEN v_seq > 4000;  -- حماية من حلقة لا نهائية
+    END LOOP;
+
+    UPDATE public.plans
+       SET ends_on = (SELECT MAX(due_on) FROM public.wards WHERE plan_id = p_plan_id),
+           updated_at = now()
+     WHERE id = p_plan_id
+     RETURNING * INTO v_plan;
+
+    INSERT INTO public.notifications (user_id, type, title)
+    VALUES (v_plan.student_id, 'plan_updated', 'عدّل معلمك خطتك، راجع أورادك المتبقية');
+    RETURN v_plan;
+END $$;
+REVOKE ALL ON FUNCTION public.update_plan_with_wards(UUID, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_plan_with_wards(UUID, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;

@@ -166,7 +166,8 @@ svg{width:22px;height:22px;flex:none}
 /* ===== mushaf ===== */
 .mushaf-page{background:linear-gradient(180deg,#fffdf4,#fdf6e0);border-radius:28px;padding:28px 22px;
   box-shadow:var(--shadow);border:1px solid #f0e4c4}
-.surah-name{text-align:center;font-size:22px;font-weight:900;color:var(--petrol);
+.surah-name{font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+  text-align:center;font-size:22px;font-weight:900;color:var(--petrol);
   border:1.5px solid #e7dcc2;border-radius:16px;padding:10px;margin-bottom:22px;
   background:rgba(255,255,255,.55)}
 .quran{font-family:"Noto Naskh Arabic","Traditional Arabic",serif;font-size:31px;line-height:2.45;
@@ -369,10 +370,12 @@ nav{display:none}
   padding:11px 13px;font-family:inherit;font-size:14.5px;color:var(--ink);outline:0;width:100%;
   box-shadow:var(--shadow);transition:border-color .25s,box-shadow .25s}
 .form .surah-search:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(224,161,28,.22)}
+.form select,.form select option{font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif}
 .plan-preview{background:linear-gradient(150deg,#117076,var(--petrol) 55%,#07363a);color:#fff;
   border-radius:20px;padding:17px;box-shadow:0 16px 34px rgba(8,63,67,.35);
   animation:rise .45s var(--ease) both}
-.preview-range{font-size:18px;font-weight:900;color:var(--gold2);line-height:1.7}
+.preview-range{font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;
+  font-size:18px;font-weight:900;color:var(--gold2);line-height:1.7}
 .preview-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px;text-align:center}
 .preview-grid>div{background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.14);
   border-radius:15px;padding:10px 3px}
@@ -511,6 +514,20 @@ var AMOUNT_NAMES = { half_page:"نصف وجه", full_page:"وجه كامل", two
 var DAY_NAMES = ["الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت"];
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c];}); }
+/* أسماء السور من API مشكّلة بعلامات قرآنية (مثل U+06E1) لا يدعمها خط
+   الواجهة فتختفي حروف من الاسم؛ نعرض الاسم دون تشكيل وبخط الواجهة،
+   ويبقى خط المصحف لنص الآيات فقط. */
+function cleanSurahName(name){
+  return String(name==null?"":name)
+    .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g,"")
+    .replace(/\s+/g," ").trim();
+}
+function normalizeArabicSearch(q){
+  return cleanSurahName(q)
+    .replace(/[أإآٱ]/g,"ا").replace(/ة/g,"ه").replace(/ى/g,"ي")
+    .replace(/ؤ/g,"و").replace(/ئ/g,"ي")
+    .replace(/[٠-٩]/g,function(d){return "٠١٢٣٤٥٦٧٨٩".indexOf(d);});
+}
 function todayRiyadh(){ return new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Riyadh",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()); }
 function loading(on){ var el=document.getElementById("realLoader"); if(el) el.style.display = on ? "grid" : "none"; }
 function authMsg(text, ok){
@@ -583,7 +600,7 @@ function rpc(name,args){ return sbFetch("/rest/v1/rpc/"+name,{method:"POST",body
 function select(table,query){ return sbFetch("/rest/v1/"+table+"?"+query); }
 
 /* ===== تحديث التطبيق ===== */
-var APP_VERSION_CODE = 8;
+var APP_VERSION_CODE = 9;
 var pendingUpdate = null;
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
@@ -785,7 +802,7 @@ function planRowReal(plan){
   var pr=planProgress(plan);
   var sub=pr.total?("أنجزت "+ar(pr.done)+" من "+ar(pr.total)+" وردًا · الصفحات "+ar(plan.page_from)+"–"+ar(plan.page_to))
                  :("الصفحات "+ar(plan.page_from)+"–"+ar(plan.page_to));
-  return '<button class="plan plan-'+plan.type+'" onclick="realGo(\'plans\');realPlanTab(\''+plan.type+'\')">'+
+  return '<button class="plan plan-'+plan.type+'" onclick="openPlan(\''+plan.id+'\',window.__rattelPage||\'plans\')">'+
     cardIcon(plan.type,plan.type==="basic_review"?"":"gold")+
     '<span class="pinfo"><b>'+esc(PLAN_NAMES[plan.type]||plan.type)+'</b><small>'+sub+'</small>'+
     '<span class="bar"><i style="width:'+pr.pct+'%"></i></span>'+
@@ -889,7 +906,8 @@ function studentPlans(){
     body='<div class="hero"><div class="lab">'+esc(PLAN_NAMES[plan.type])+' · الصفحات '+ar(plan.page_from)+'–'+ar(plan.page_to)+'</div>'+
       '<div class="t">'+ar(pr.done)+' من '+ar(pr.total)+' وردًا</div>'+
       '<div class="s">'+esc(AMOUNT_NAMES[plan.amount]||"")+(days?" · "+esc(days):"")+
-      (plan.ends_on?"<br>الانتهاء المتوقع "+esc(plan.ends_on):"")+'</div></div>'+
+      (plan.ends_on?"<br>الانتهاء المتوقع "+esc(plan.ends_on):"")+'</div>'+
+      '<button class="btn" onclick="openPlan(\''+plan.id+'\',\'plans\')">عرض الخطة كاملة</button></div>'+
       '<div style="display:flex;flex-direction:column;gap:9px">'+
       cache.wards.filter(function(w){return w.plan_id===plan.id;}).map(function(w){
         var can=(w.status==="ready"||w.status==="needs_repeat");
@@ -1095,9 +1113,9 @@ async function loadPlanSurahData(){
     pageRefs=refs;
   }catch(e){planDataError="تعذر جلب بيانات السور والصفحات من مصدر المصحف. تحقق من الاتصال ثم أعد المحاولة.";}
   planDataLoading=false;
-  if(window.__rattelPage==="newplan")renderReal("newplan");
+  if(["newplan","plan","planedit"].indexOf(window.__rattelPage)>=0)renderReal(window.__rattelPage);
 }
-window.retryPlanSurahs=function(){planDataError="";loadPlanSurahData();renderReal("newplan");};
+window.retryPlanSurahs=function(){planDataError="";loadPlanSurahData();renderReal(window.__rattelPage||"newplan");};
 function pageOfAyah(surah,ayah){
   if(!pageRefs)return null;
   var lo=0,hi=pageRefs.length-1,ans=0;
@@ -1146,13 +1164,13 @@ function planPreviewHtml(fromSurah,toSurah,amount,days,startDate,direction,swapp
     esc(AMOUNT_NAMES[amount]||"")+' في الورد.</div></div>';
 }
 function surahOptions(selected,query){
-  var q=String(query||"").trim();
+  var q=normalizeArabicSearch(query);
   return (surahList||[]).filter(function(s){
-    return !q||s.name.indexOf(q)>=0||String(s.number)===q;
+    return !q||normalizeArabicSearch(s.name).indexOf(q)>=0||String(s.number)===q;
   }).map(function(s){
     var r=surahPageRange(s.number);
     return '<option value="'+s.number+'"'+(s.number===selected?" selected":"")+'>'+
-      ar(s.number)+' · '+esc(s.name)+(r?' · ص '+ar(r.from)+'–'+ar(r.to):"")+'</option>';
+      ar(s.number)+' · '+esc(cleanSurahName(s.name))+(r?' · ص '+ar(r.from)+'–'+ar(r.to):"")+'</option>';
   }).join("");
 }
 window.filterPlanSurahs=function(which,q){
@@ -1274,7 +1292,7 @@ async function loadSurahs(){
 window.retrySurahs=function(){surahListError="";loadSurahs();renderReal("mushaf");};
 function surahNameOf(n){
   var s=(surahList||[]).filter(function(x){return x.number===n;})[0];
-  return s?s.name:("السورة "+ar(n));
+  return s?cleanSurahName(s.name):("السورة "+ar(n));
 }
 
 /* ===== نسخة النشر: مصحف/جلسة/صوتي/مكافآت/تقارير/إدارة/إعدادات ===== */
@@ -1319,13 +1337,13 @@ function mushafPage(){
     }
     var list=surahList.map(function(s){
       return '<button class="student" onclick="openSurah('+s.number+')"><span class="avatar">'+ar(s.number)+'</span>'+
-      '<span class="pinfo"><b>'+esc(s.name)+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
+      '<span class="pinfo"><b>'+esc(cleanSurahName(s.name))+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
     }).join("");
     return header("المصحف",ar(surahList.length)+" سورة · النص العثماني · تفسير السعدي")+
       '<div class="search"><input id="surahSearch" placeholder="ابحث باسم السورة أو رقمها" oninput="filterSurahs(this.value)"></div>'+
       '<div id="surahList" style="display:flex;flex-direction:column;gap:9px">'+list+'</div>';
   }
-  var d=mushafState.data,sName=(d&&d.name)||surahNameOf(mushafState.surah);
+  var d=mushafState.data,sName=cleanSurahName((d&&d.name)||"")||surahNameOf(mushafState.surah);
   if(!d)return header(sName,"جارٍ جلب النص…")+emptyBox("جارٍ التحميل من مصدر النص العثماني…");
   var total=d.ayahs.length,shown=total-mushafState.hidden;
   var ayahs=d.ayahs.map(function(a,i){
@@ -1349,11 +1367,11 @@ function mushafPage(){
     (mushafState.tafsir?'<div class="card"><b style="color:var(--petrol)">تفسير السعدي</b><p style="line-height:2;margin:10px 0 0">'+esc(mushafState.tafsir)+'</p></div>':"");
 }
 window.filterSurahs=function(q){
-  q=String(q||"").trim();
+  q=normalizeArabicSearch(q);
   var el=document.getElementById("surahList");if(!el)return;
-  el.innerHTML=(surahList||[]).filter(function(s){return !q||s.name.indexOf(q)>=0||String(s.number)===q;}).map(function(s){
+  el.innerHTML=(surahList||[]).filter(function(s){return !q||normalizeArabicSearch(s.name).indexOf(q)>=0||String(s.number)===q;}).map(function(s){
     return '<button class="student" onclick="openSurah('+s.number+')"><span class="avatar">'+ar(s.number)+'</span>'+
-    '<span class="pinfo"><b>'+esc(s.name)+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
+    '<span class="pinfo"><b>'+esc(cleanSurahName(s.name))+'</b><small>'+ar(s.numberOfAyahs)+' آية</small></span></button>';
   }).join("")||emptyBox("لا سورة بهذا الاسم.");
 };
 window.openSurah=async function(n){
@@ -1429,7 +1447,7 @@ function sessionPage(){
   var errList=errs.length?errs.map(function(e){
     var st=e.status==="open"?"مفتوح":e.status==="corrected"?"صُحّح وبانتظار اعتمادك":"اعتُمد تصحيحه";
     return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
-      '<small>سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+(e.note?" · "+esc(e.note):"")+'</small></span>'+
+      '<small>'+esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+(e.note?" · "+esc(e.note):"")+'</small></span>'+
       (e.status==="corrected"?'<button class="pill ok" onclick="approveCorrection(\''+e.id+'\')">اعتماد التصحيح</button>':"")+'</div>';
   }).join(""):emptyBox("لا أخطاء مسجلة في هذا الورد بعد. اضغط أي كلمة لتسجيل خطأ.");
   return header("جلسة التسميع",studentName(w.student_id)+" · "+(PLAN_NAMES[p.type]||"ورد")+" "+ar(w.seq)+" · الصفحات "+ar(w.page_from)+"–"+ar(w.page_to))+
@@ -1570,7 +1588,7 @@ function mutashabihatPage(){
   return header("المتشابهات","مواضع أخطائك في الآيات المتشابهة")+
     (list.length?list.map(function(e){
       return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"موضع متشابه")+'</b><small>'+
-        'سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+
+        esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+
         (e.status==="open"?"يحتاج مراجعة":e.status==="corrected"?"راجعتَه وبانتظار المعلم":"اعتُمد")+'</small></span>'+
         (e.status==="open"?'<button class="pill due" onclick="reviewMutashabihat(\''+e.id+'\')">راجعتها</button>':"")+
         '<button class="pill ok" onclick="openSurah('+(e.surah||1)+');realGo(\'mushaf\')">افتح السورة</button></div>';
@@ -1594,6 +1612,185 @@ function notificationsPage(){
     '<div style="display:flex;flex-direction:column;gap:9px">'+notifList()+'</div>';
 }
 
+
+/* ===== عرض الخطة وتعديلها ===== */
+var planDetail={id:null,back:"plans",data:null};
+window.openPlan=async function(id,back){
+  buzz(12);
+  planDetail={id:id,back:back||window.__rattelPage||"plans",data:null};
+  renderReal("plan");
+  loading(true);
+  try{
+    var plans=await select("plans","select=*&id=eq."+id);
+    var plan=plans&&plans[0];
+    if(!plan)throw new Error("الخطة غير موجودة أو لا صلاحية لعرضها");
+    var results=await Promise.all([
+      select("wards","select=*&plan_id=eq."+id+"&order=seq.asc").catch(function(){return [];}),
+      select("errors","select=*&student_id=eq."+plan.student_id+"&order=created_at.desc&limit=500").catch(function(){return [];}),
+      select("profiles","select=*&id=eq."+plan.student_id).catch(function(){return [];})
+    ]);
+    if(planDetail.id!==id){loading(false);return;}
+    var wards=results[0]||[],wardIds={};
+    wards.forEach(function(w){wardIds[w.id]=1;});
+    planDetail.data={plan:plan,wards:wards,
+      errors:(results[1]||[]).filter(function(e){return wardIds[e.ward_id];}),
+      student:(results[2]&&results[2][0])||null};
+    if(!surahList)loadPlanSurahData();
+  }catch(e){
+    toast(netErr(e));
+    planDetail.data={plan:null,wards:[],errors:[],student:null};
+  }
+  loading(false);
+  if(window.__rattelPage==="plan")renderReal("plan");
+};
+function planBackBtn(){
+  var b=planDetail.back;
+  var label=b==="student"?"رجوع إلى شاشة الطالب":b==="home"?"رجوع إلى الرئيسية":
+    b==="report"?"رجوع إلى تقاريري":"رجوع إلى خططي";
+  return '<button class="btn ghost" style="margin-top:0" onclick="realGo(\''+b+'\')">'+label+'</button>';
+}
+function planDetailPage(){
+  var d=planDetail.data;
+  if(!d)return header("عرض الخطة","جارٍ جلب بيانات الخطة…")+planBackBtn()+emptyBox("جارٍ التحميل…");
+  var plan=d.plan;
+  if(!plan)return header("عرض الخطة","")+planBackBtn()+emptyBox("تعذر جلب هذه الخطة، أو لا صلاحية لعرضها.");
+  var wards=d.wards,errs=d.errors;
+  var done=wards.filter(function(w){return w.status==="approved";}).length;
+  var remaining=wards.length-done;
+  var pct=wards.length?Math.round(done*100/wards.length):0;
+  var days=(plan.days||[]).map(function(x){return DAY_NAMES[x];}).join("، ");
+  var surahTxt=(plan.surah_from&&plan.surah_to)
+    ? esc(surahNameOf(plan.surah_from))+" ← "+esc(surahNameOf(plan.surah_to)) : "غير مسجل";
+  var canEdit=profile.role==="admin"||profile.role==="teacher";
+  var wardRows=wards.length?wards.map(function(w){
+    var we=errs.filter(function(e){return e.ward_id===w.id;}).length;
+    return '<div class="student"><span class="avatar">'+ar(w.seq)+'</span>'+
+      '<span class="pinfo"><b>الصفحات '+ar(w.page_from)+' – '+ar(w.page_to)+'</b>'+
+      '<small>الاستحقاق '+esc(w.due_on)+(we?' · '+ar(we)+' خطأ مسجل':"")+
+      (w.request_note?'<br>ملاحظة الطلب: '+esc(w.request_note):"")+'</small></span>'+
+      pillFor(w.status)+'</div>';
+  }).join(""):emptyBox("لا أوراد في هذه الخطة بعد.");
+  var errRows=errs.length?errs.map(function(e){
+    var st=e.status==="open"?"مفتوح":e.status==="corrected"?"مصحح بانتظار المعلم":"اعتُمد تصحيحه";
+    var w=wards.filter(function(x){return x.id===e.ward_id;})[0];
+    return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+
+      esc(ERR_CATS[e.category]||e.category)+'</b><small>'+
+      esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+
+      (w?' · ورد '+ar(w.seq):"")+' · '+st+'</small></span>'+
+      '<span class="pill '+(e.status==="approved"?"ok":"due")+'">'+st+'</span></div>';
+  }).join(""):emptyBox("لا أخطاء مرتبطة بهذه الخطة.");
+  return header(PLAN_NAMES[plan.type]||"الخطة",
+      "عرض الخطة · "+esc(d.student?(d.student.name||"طالب"):studentName(plan.student_id)))+
+    planBackBtn()+
+    '<div class="hero"><div class="lab">'+esc(PLAN_NAMES[plan.type]||"")+' · '+surahTxt+'</div>'+
+    '<div class="t">'+ar(done)+' من '+ar(wards.length)+' وردًا معتمدًا</div>'+
+    '<div class="s">المتبقي '+ar(remaining)+' وردًا · '+ar(pct)+'٪ منجز</div>'+
+    '<span class="bar" style="display:block;margin-top:12px"><i style="width:'+pct+'%"></i></span></div>'+
+    (canEdit?'<button class="btn" onclick="openPlanEdit()">تعديل الخطة</button>':"")+
+    '<div class="card"><b style="color:var(--petrol)">تفاصيل الخطة</b>'+
+    '<p style="line-height:2.1;margin:8px 0 0">'+
+    'الطالب: '+esc(d.student?(d.student.name||"طالب"):studentName(plan.student_id))+'<br>'+
+    'نطاق السور: '+surahTxt+'<br>'+
+    'صفحات المصحف: '+ar(plan.page_from)+' – '+ar(plan.page_to)+'<br>'+
+    'المقدار في الورد: '+esc(AMOUNT_NAMES[plan.amount]||"—")+'<br>'+
+    'أيام التنفيذ: '+esc(days||"كل الأيام")+'<br>'+
+    'الاتجاه: '+(plan.direction==="descending"?"تنازلي — من آخر النطاق":"تصاعدي — من أول النطاق")+'<br>'+
+    'تاريخ البداية: '+esc(plan.starts_on||"—")+
+    (plan.ends_on?'<br>الانتهاء المتوقع: '+esc(plan.ends_on):"")+'</p></div>'+
+    '<div class="sec"><h2>كل الأوراد</h2><span>'+ar(wards.length)+' وردًا</span></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+wardRows+'</div>'+
+    '<div class="sec"><h2>الأخطاء المرتبطة</h2><span>'+ar(errs.length)+' خطأ</span></div>'+
+    '<div style="display:flex;flex-direction:column;gap:9px">'+errRows+'</div>';
+}
+function surahOfPage(page){
+  if(!surahList||!pageRefs)return null;
+  var found=1;
+  surahList.forEach(function(s){
+    var r=surahPageRange(s.number);
+    if(r&&page>=r.from)found=s.number;
+  });
+  return found;
+}
+window.openPlanEdit=function(){
+  if(!planDetail.data||!planDetail.data.plan)return;
+  buzz(12);
+  if(!surahList||!pageRefs)loadPlanSurahData();
+  renderReal("planedit");
+};
+function planEditPage(){
+  var back='<button class="btn ghost" style="margin-top:0" onclick="renderReal(\'plan\')">رجوع إلى عرض الخطة</button>';
+  var d=planDetail.data,plan=d&&d.plan;
+  if(!plan)return header("تعديل الخطة","")+back+emptyBox("افتح الخطة أولًا ثم عدّلها.");
+  if(!surahList||!pageRefs){
+    if(!planDataLoading&&!planDataError)loadPlanSurahData();
+    return header("تعديل الخطة","اختيار النطاق بالسور من بيانات المصحف")+back+
+      (planDataError
+        ? emptyBox(planDataError,'<button class="btn" onclick="retryPlanSurahs()">إعادة المحاولة</button>')
+        : emptyBox("جارٍ جلب قائمة السور وصفحاتها من مصدر المصحف…"));
+  }
+  var fromSurah=plan.surah_from||surahOfPage(plan.page_from)||67;
+  var toSurah=plan.surah_to||surahOfPage(plan.page_to)||surahList.length;
+  var planDays=(plan.days&&plan.days.length)?plan.days:[0,1,2,3,4,5,6];
+  var days=DAY_NAMES.map(function(day,i){
+    return '<label class="daychip"><input type="checkbox" class="planDay" value="'+i+'"'+
+      (planDays.indexOf(i)>=0?" checked":"")+' onchange="updatePlanPreview()"> '+day+'</label>';
+  }).join("");
+  function amountOpt(v){
+    return '<option value="'+v+'"'+(plan.amount===v?" selected":"")+'>'+AMOUNT_NAMES[v]+'</option>';
+  }
+  var preserved=d.wards.filter(function(w){return w.status==="approved"||w.status==="requested"||w.status==="needs_repeat";}).length;
+  return header("تعديل الخطة",esc(PLAN_NAMES[plan.type]||"")+" · "+
+      esc(d.student?(d.student.name||"طالب"):studentName(plan.student_id)))+back+
+    '<div class="card form plan-form">'+
+    '<div class="surah-pick"><div class="surah-pick-title">'+cardIcon("book")+'<span>نطاق الخطة بالسور</span></div>'+
+    '<div class="row2">'+
+    '<label>من سورة<input id="planSurahFromSearch" class="surah-search" type="search" placeholder="ابحث باسم السورة" oninput="filterPlanSurahs(\'from\',this.value)">'+
+    '<select id="planSurahFrom" onchange="updatePlanPreview()">'+surahOptions(fromSurah)+'</select></label>'+
+    '<label>إلى سورة<input id="planSurahToSearch" class="surah-search" type="search" placeholder="ابحث باسم السورة" oninput="filterPlanSurahs(\'to\',this.value)">'+
+    '<select id="planSurahTo" onchange="updatePlanPreview()">'+surahOptions(toSurah)+'</select></label></div>'+
+    '<div id="planPreview">'+planPreviewHtml(fromSurah,toSurah,plan.amount||"full_page",planDays,
+      plan.starts_on||todayRiyadh(),plan.direction||"ascending",false)+'</div></div>'+
+    '<label>المقدار في الورد<select id="planAmount" onchange="updatePlanPreview()">'+
+      amountOpt("half_page")+amountOpt("full_page")+amountOpt("two_pages")+amountOpt("quarter_juz")+'</select></label>'+
+    '<label>الاتجاه<select id="planDir" onchange="updatePlanPreview()">'+
+      '<option value="ascending"'+(plan.direction!=="descending"?" selected":"")+'>تصاعدي — من أول النطاق</option>'+
+      '<option value="descending"'+(plan.direction==="descending"?" selected":"")+'>تنازلي — من آخر النطاق</option></select></label>'+
+    '<label>تاريخ بداية الجزء المتبقي<input id="planStart" type="date" value="'+esc(plan.starts_on||todayRiyadh())+'" onchange="updatePlanPreview()"></label>'+
+    '<div><b style="font-size:14px">أيام التنفيذ</b><div class="daychips">'+days+'</div></div>'+
+    '<div class="note" style="line-height:1.9">الحفظ لا يمس الأوراد المعتمدة ولا طلبات التسميع القائمة ولا الأخطاء ولا المكافآت'+
+      (preserved?' ('+ar(preserved)+' وردًا محفوظًا كما هو)':"")+
+      '، ويُعاد حساب الأوراد المتبقية فقط بالإعدادات الجديدة، وتبدأ تواريخها من التاريخ المختار أو بعد الورد الحالي أيهما أبعد.</div>'+
+    '<button class="btn" onclick="realUpdatePlan()">حفظ تعديل الخطة</button></div>';
+}
+window.realUpdatePlan=async function(){
+  var plan=planDetail.data&&planDetail.data.plan;
+  if(!plan)return;
+  var days=Array.prototype.slice.call(document.querySelectorAll(".planDay:checked"))
+    .map(function(c){return +c.value;});
+  if(!days.length){toast("اختر يوم تنفيذ واحدًا على الأقل");return;}
+  var fromSurah=+document.getElementById("planSurahFrom").value,
+      toSurah=+document.getElementById("planSurahTo").value;
+  if(fromSurah>toSurah){var t=fromSurah;fromSurah=toSurah;toSurah=t;}
+  var r=planRange(fromSurah,toSurah);
+  if(!r){toast("تعذر حساب صفحات السور المختارة، أعد المحاولة");return;}
+  loading(true);
+  try{
+    await rpc("update_plan_with_wards",{
+      p_plan_id:plan.id,p_page_from:r.pageFrom,p_page_to:r.pageTo,
+      p_amount:document.getElementById("planAmount").value,p_days:days,
+      p_direction:document.getElementById("planDir").value,
+      p_starts_on:document.getElementById("planStart").value||todayRiyadh(),
+      p_surah_from:fromSurah,p_surah_to:toSurah});
+    toast("حُفظ تعديل الخطة وأُعيد حساب المتبقي فقط");
+    await loadRealData();
+    await openPlan(plan.id,planDetail.back);
+  }catch(e){
+    if(/update_plan_with_wards|schema cache|function/i.test(e.message||""))
+      toast("تعديل الخطة يحتاج تنفيذ تحديث قاعدة البيانات أولًا");
+    else toast(netErr(e));
+  }
+  loading(false);
+};
 
 /* ===== تعيين المعلم وشاشة الطالب ===== */
 function allTeachers(){
@@ -1681,12 +1878,12 @@ function studentDetailPage(){
     var pct=ws.length?Math.round(pd*100/ws.length):0;
     var cur=ws.filter(function(w){return w.status!=="approved";})
       .sort(function(a,b){return a.seq-b.seq;})[0];
-    return '<div class="student"><span class="ringwrap">'+ring(pct,t==="basic_review"?"#0b4a4e":"#e0a11c")+'</span>'+
+    return '<div class="student" style="cursor:pointer" onclick="openPlan(\''+plan.id+'\',\'student\')"><span class="ringwrap">'+ring(pct,t==="basic_review"?"#0b4a4e":"#e0a11c")+'</span>'+
       '<span class="pinfo"><b>'+esc(PLAN_NAMES[t])+'</b><small>الصفحات '+ar(plan.page_from)+'–'+ar(plan.page_to)+
       ' · أنجز '+ar(pd)+' من '+ar(ws.length)+' وردًا'+
       (plan.status!=="active"?' · '+esc(plan.status):"")+'</small>'+
       '<span class="bar"><i style="width:'+pct+'%"></i></span></span>'+
-      (cur?pillFor(cur.status):'<span class="pill ok">مكتملة</span>')+'</div>';
+      (cur?pillFor(cur.status):'<span class="pill ok">مكتملة</span>')+'<span class="pill ok">عرض</span></div>';
   }).join("");
   var wardRows=wards.length?wards.slice(0,8).map(function(w){
     var plan=d.plans.filter(function(p){return p.id===w.plan_id;})[0];
@@ -1697,7 +1894,7 @@ function studentDetailPage(){
   var errRows=errs.length?errs.slice(0,8).map(function(e){
     var st=e.status==="open"?"مفتوح":e.status==="corrected"?"مصحح بانتظار المعلم":"اعتُمد تصحيحه";
     return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
-      '<small>سورة '+ar(e.surah||0)+' آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+'</small></span>'+
+      '<small>'+esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+' · '+st+'</small></span>'+
       '<span class="pill '+(e.status==="approved"?"ok":"due")+'">'+st+'</span></div>';
   }).join(""):emptyBox("لا أخطاء مسجلة.");
   var rewardRows=d.rewards.length?d.rewards.map(function(r){
@@ -1882,6 +2079,8 @@ function renderReal(page){
   else if(page==="mutashabihat")html=mutashabihatPage();
   else if(page==="admin")html=adminPage();
   else if(page==="student")html=studentDetailPage();
+  else if(page==="plan")html=planDetailPage();
+  else if(page==="planedit")html=planEditPage();
   else if(isStudent){
     html=page==="plans"?studentPlans():page==="adhkar"?studentAdhkar():
          page==="report"?studentReport():studentHome();
@@ -1893,11 +2092,13 @@ function renderReal(page){
     '<div class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div>';
   var navEl=document.getElementById("realNav");
   navEl.innerHTML='<span class="nav-ind"></span>'+nav.map(function(n){
-    return '<button class="'+((page===n[0]||(page==="student"&&n[0]==="students"))?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
+    var navOn=page===n[0]||(page==="student"&&n[0]==="students")||
+      ((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")));
+    return '<button class="'+(navOn?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
   }).join("");
   requestAnimationFrame(function(){
     var ind=navEl.querySelector(".nav-ind");
-    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||(page==="student"&&n[0]==="students")) activeIdx=i; });
+    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||(page==="student"&&n[0]==="students")||((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")))) activeIdx=i; });
     if(ind){ind.style.width="calc((100% - 14px - "+((nav.length-1)*2)+"px) / "+nav.length+")";
       ind.style.transform="translateX(calc("+((nav.length-1-activeIdx))+" * (100% + 2px)))";}
   });
