@@ -1915,3 +1915,72 @@ REVOKE ALL ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEX
 GRANT EXECUTE ON FUNCTION public.create_rafiqi_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) TO authenticated;
 NOTIFY pgrst, 'reload schema';
+
+
+-- ===========================================================================
+-- إصلاح نهائي: حذف كل نسخ دوال رفيقي الفريدة وإعادة إنشائها بالتوقيع الصحيح
+-- ===========================================================================
+DO $$
+DECLARE r RECORD;
+BEGIN
+  FOR r IN SELECT oid::regprocedure AS sig FROM pg_proc
+           WHERE proname IN ('create_rafiqi_plan','record_rafiqi_error')
+             AND pronamespace = 'public'::regnamespace
+  LOOP
+    EXECUTE 'DROP FUNCTION IF EXISTS ' || r.sig || ' CASCADE';
+  END LOOP;
+END $$;
+CREATE OR REPLACE FUNCTION public.create_rafiqi_plan(
+    p_type TEXT, p_page_from INT, p_page_to INT,
+    p_amount TEXT DEFAULT 'full_page',
+    p_days SMALLINT[] DEFAULT '{0,1,2,3,4,5,6}',
+    p_direction TEXT DEFAULT 'ascending',
+    p_starts_on DATE DEFAULT CURRENT_DATE,
+    p_surah_from INT DEFAULT NULL, p_surah_to INT DEFAULT NULL)
+RETURNS public.plans
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'إنشاء الخطة ذاتيًا لصاحب وضع رفيقي فقط';
+    END IF;
+    RETURN public.create_plan_with_wards(auth.uid(), p_type, p_page_from, p_page_to,
+        p_amount, p_days, p_direction, p_starts_on, p_surah_from, p_surah_to);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.record_rafiqi_error(
+    p_ward_id UUID, p_page INT, p_surah INT, p_ayah INT,
+    p_word_text TEXT, p_category TEXT,
+    p_verse_key TEXT DEFAULT NULL,
+    p_word_position_from INT DEFAULT NULL,
+    p_word_position_to INT DEFAULT NULL,
+    p_note TEXT DEFAULT NULL)
+RETURNS public.errors
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_ward public.wards%ROWTYPE; v_err public.errors%ROWTYPE;
+BEGIN
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'تسجيل الخطأ ذاتيًا لصاحب وضع رفيقي فقط';
+    END IF;
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id;
+    IF NOT FOUND OR v_ward.student_id <> auth.uid() THEN
+        RAISE EXCEPTION 'هذا الورد ليس وردك';
+    END IF;
+    IF v_ward.status NOT IN ('ready', 'requested', 'needs_repeat') THEN
+        RAISE EXCEPTION 'لا تُسجَّل أخطاء على ورد مقفول أو معتمد';
+    END IF;
+    INSERT INTO public.errors (ward_id, student_id, page, surah, ayah, word_index,
+                               word_text, category, note, created_by,
+                               verse_key, word_position_from, word_position_to)
+    VALUES (p_ward_id, auth.uid(), p_page, p_surah, p_ayah,
+            CASE WHEN p_word_position_from IS NULL THEN NULL ELSE p_word_position_from - 1 END,
+            p_word_text, p_category, p_note, auth.uid(),
+            p_verse_key, p_word_position_from, p_word_position_to)
+    RETURNING * INTO v_err;
+    RETURN v_err;
+END $$;
+
+REVOKE ALL ON FUNCTION public.create_rafiqi_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_rafiqi_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_rafiqi_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) TO authenticated;
+NOTIFY pgrst, 'reload schema';
