@@ -1,96 +1,79 @@
-# رُتِّل — إعداد الخادم (الستاك المجاني)
+# رُتِّل — إعداد الخادم (Supabase)
 
 صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي، اجعلها اللهم خالصة لوجهك الكريم.
 
-المعمارية: **Neon Postgres** (قاعدة البيانات، الخطة المجانية تسمح حتى 100 مشروع) +
-**Clerk** (المصادقة) + **Cloudflare Workers** (الـAPI) + **R2** (التسميع الصوتي، لاحقًا) +
-**Resend** (البريد، لاحقًا). لا أسرار حقيقية في هذا الملف؛ كل القيم placeholders تستبدلها بنفسك.
+المعمارية: **Supabase** واحد لكل شيء — قاعدة بيانات Postgres + مصادقة (Auth) +
+تخزين (Storage للتسميع الصوتي لاحقًا). الحماية بـ**Row Level Security** على كل
+جدول: الطالب يرى بياناته فقط، المعلم يرى طلابه فقط، المدير يرى الكل. العمليات
+الحساسة (دعوة، خطة، طلب تسميع، اعتماد/إعادة) دوال SQL ‏`security definer`
+تفرض القواعد في قاعدة البيانات نفسها، لا في الواجهة.
 
-## ١) Neon — قاعدة البيانات
+> **تحذير أمان:** مفتاح `service_role` يتجاوز كل الحماية. لا يوضع في التطبيق،
+> ولا في Git، ولا يُرسل في الشات أبدًا. التطبيق يستخدم `anon key` فقط، وهو
+> مفتاح عام وآمن ما دامت RLS مفعّلة.
 
-1. ادخل [console.neon.tech](https://console.neon.tech) وأنشئ حسابًا أو سجّل الدخول.
-2. أنشئ مشروعًا جديدًا باسم `rattel` واختر أقرب منطقة (مثلًا AWS eu-central أو me-central إن توفرت).
-3. من صفحة المشروع انسخ **Connection string**؛ شكله:
-   `postgresql://<user>:<password>@<host>.neon.tech/<database>?sslmode=require`
-   هذا هو `DATABASE_URL`. احفظه في مكان آمن ولا تضعه في الكود أو Git.
-4. افتح **SQL Editor** داخل مشروع Neon، والصق محتوى [`db/schema.sql`](db/schema.sql) كاملًا وشغّله.
-   ينشئ الجداول: users، invites، plans، wards، errors، rewards، notifications، adhkar_progress.
-5. تأكد من ظهور الجداول في قسم **Tables**.
+## ١) تشغيل المخطط
 
-## ٢) Clerk — المصادقة
+1. ادخل [supabase.com/dashboard](https://supabase.com/dashboard) وافتح مشروعك.
+2. من القائمة الجانبية افتح **SQL Editor** ← **New query**.
+3. الصق محتوى [`supabase/schema.sql`](supabase/schema.sql) كاملًا واضغط **Run**.
+   ينشئ الجداول: profiles، invites، plans، wards، errors، rewards،
+   notifications، adhkar_progress، مع السياسات والدوال. آمن لإعادة التشغيل.
+4. تأكد من ظهور الجداول في **Table Editor** وعليها علامة RLS مفعّلة.
 
-1. ادخل [dashboard.clerk.com](https://dashboard.clerk.com) وأنشئ تطبيقًا جديدًا باسم `رُتِّل`.
-2. فعّل طرق الدخول التي تريدها (البريد وكلمة المرور تكفي للبداية).
-3. من **API Keys** انسخ:
-   - **Publishable key** (`pk_...`) — يستخدمه التطبيق، ليس سرًا.
-   - **Secret key** (`sk_...`) — سر، لا يخرج من الخادم.
-4. رابط JWKS للتحقق من الجلسات يكون على الصورة:
-   `https://<clerk-frontend-api>/.well-known/jwks.json`
-   حيث `<clerk-frontend-api>` هو نطاق تطبيقك في Clerk (يظهر في صفحة API Keys).
-   هذا هو `CLERK_JWKS_URL`.
+## ٢) المصادقة
 
-## ٣) Cloudflare Worker — الـAPI
+1. افتح **Authentication ← Providers** وفعّل **Email**.
+2. يُفضَّل إيقاف التسجيل المفتوح أو تركه مع الدعوات: الحساب وحده لا يكفي،
+   فالملف الشخصي والدور يُنشآن فقط عبر دعوة صالحة (`claim_invite`).
 
-1. ثبّت أداة النشر: `npm install -g wrangler` ثم `wrangler login`.
-2. من مجلد `backend/api` أنشئ ملف `wrangler.toml`:
+## ٣) أول مدير (مرة واحدة)
 
-   ```toml
-   name = "rattel-api"
-   main = "worker.js"
-   compatibility_date = "2026-12-18"
-   ```
-
-3. ضع الأسرار (ستُطلب منك القيم، لا تكتبها في أي ملف):
-
-   ```bash
-   wrangler secret put DATABASE_URL
-   wrangler secret put CLERK_JWKS_URL
-   wrangler secret put CLERK_SECRET_KEY
-   ```
-
-4. انشر: `wrangler deploy`
-5. اختبر: افتح `https://rattel-api.<حسابك>.workers.dev/health`
-   والمفروض أن يرجع: `{"ok":true,"app":"رُتِّل",...}`
-
-## ٤) أول استخدام
-
-1. سجّل الدخول من التطبيق عبر Clerk، ثم استدعِ `POST /me/sync` مع
-   `Authorization: Bearer <session-token>` لتهيئة حسابك في قاعدة البيانات.
-2. أول مدير منصة: عدّل دور حسابك يدويًا مرة واحدة من Neon SQL Editor:
+1. أنشئ حسابك: **Authentication ← Users ← Add user** ببريدك وكلمة سر.
+2. في **SQL Editor** شغّل (استبدل البريد والاسم):
 
    ```sql
-   UPDATE users SET role = 'admin' WHERE email = '<بريدك>';
+   INSERT INTO public.profiles (id, role, name)
+   SELECT id, 'admin', '<اسمك>' FROM auth.users WHERE email = '<بريدك>';
    ```
 
-3. كمدير، أنشئ دعوة معلم عبر `POST /invites` بجسم `{"role":"teacher"}`،
-   وأرسل الرمز للمعلم (يظهر مرة واحدة، صالح 7 أيام).
-4. المعلم يستخدم الدعوة عبر `POST /invites/claim` بجسم `{"token":"<الرمز>"}`،
-   ثم يدعو طلابه بنفس الطريقة بـ`{"role":"student"}`.
+3. بعدها كل الدخول بالدعوات: المدير يدعو المعلمين، والمعلم يدعو طلابه.
 
-## النقاط المتاحة الآن
+## ٤) ربط التطبيق
 
-| النقطة | من يستخدمها | الوصف |
+1. من **Project Settings ← API** انسخ:
+   - **Project URL** — مثل `https://<project-ref>.supabase.co`
+   - **anon public key** — المفتاح العام.
+2. ضعهما في `app/src/main/assets/config.js` بدل الـplaceholders:
+
+   ```js
+   window.RATTEL_CONFIG = {
+     supabaseUrl: 'https://<project-ref>.supabase.co',
+     supabaseAnonKey: '<anon-key>'
+   };
+   ```
+
+3. لا تضع `service_role` هنا ولا في أي مكان في التطبيق أو المستودع.
+
+## الدوال المتاحة (تُستدعى من التطبيق بـrpc)
+
+| الدالة | من يستخدمها | الوصف |
 |---|---|---|
-| `GET /health` | الكل | فحص سلامة الخادم |
-| `POST /me/sync` | أي مسجل | تهيئة/مزامنة الحساب |
-| `POST /invites` | مدير/معلم | إنشاء دعوة أحادية الاستخدام (7 أيام) |
-| `POST /invites/claim` | حساب جديد | استخدام دعوة وتحديد الدور والمعلم |
-| `GET /students` | معلم/مدير | قائمة الطلاب |
-| `POST /plans` | معلم/مدير | إنشاء خطة لطالب مع توليد أورادها |
-| `GET /plans?student_id=` | صاحب البيانات/معلمه/مدير | خطط طالب مع تقدمها |
-| `GET /wards/today` | طالب/معلمه | الأوراد المستحقة اليوم |
-| `POST /wards/:id/request` | طالب | طلب التسميع |
-| `POST /wards/:id/approve` | معلم الطالب | اعتماد الإتقان وفتح التالي |
-| `POST /wards/:id/repeat` | معلم الطالب | طلب الإعادة |
-| `POST /errors` | معلم الطالب | تسجيل خطأ على موضعه |
-| `POST /errors/:id/correct` | طالب | مراجعة الخطأ وتصحيحه |
-| `POST /errors/:id/approve-correction` | معلم الطالب | اعتماد التصحيح |
+| `create_invite(p_role)` | مدير/معلم | إنشاء دعوة أحادية الاستخدام (7 أيام)، يرجع الرمز مرة واحدة |
+| `claim_invite(p_token, p_name)` | حساب جديد | استخدام الدعوة وإنشاء الملف الشخصي بالدور والمعلم |
+| `create_plan_with_wards(...)` | معلم الطالب/مدير | إنشاء خطة وتوليد أورادها (أول ورد مفتوح والباقي مقفول) |
+| `request_ward(p_ward_id, p_note)` | الطالب | طلب التسميع |
+| `approve_ward(p_ward_id, p_note)` | معلم الطالب | اعتماد الإتقان وفتح التالي (يُحجب بخطأ مفتوح أو مراجعة بعيدة مستحقة) |
+| `repeat_ward(p_ward_id, p_note)` | معلم الطالب | طلب الإعادة |
+| `correct_error(p_error_id)` | الطالب | مراجعة الخطأ وتصحيحه |
+| `approve_error_correction(p_error_id)` | معلم الطالب | اعتماد التصحيح |
 
-قواعد مفروضة في الخادم: الورد مقفول حتى يفتحه المعلم، خطأ مفتوح يحجب الاعتماد،
-مراجعة بعيدة مستحقة تحجب اعتماد أوراد الخطط الأخرى، والطالب لا يرى بيانات غيره.
+القراءة العادية (خططي، أورادي، طلابي، إشعاراتي) تتم مباشرة من الجداول،
+وRLS تحصر كل مستخدم في بياناته.
 
 ## لاحقًا
 
-- **R2**: تخزين التسميع الصوتي المرسَل (`wards.audio_key` جاهز في المخطط).
-- **Resend**: بريد الدعوات والملخص الأسبوعي.
+- **Storage**: حاوية خاصة للتسميع الصوتي المرسَل (`wards.audio_path` جاهز).
 - إشعارات دفع FCM فوق جدول notifications الحالي.
+- ملفات `backend/db/` و`backend/api/` بقايا تجربة Neon/Clerk/Cloudflare
+  السابقة، لا تُستخدم مع Supabase.
