@@ -666,3 +666,13 @@ REVOKE ALL ON FUNCTION public.set_ward_audio(UUID, TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.mark_mutashabihat_reviewed(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_ward_audio(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_mutashabihat_reviewed(UUID) TO authenticated;
+
+-- منح صلاحيات الجداول للمستخدمين المسجلين (RLS تحكم الصفوف بعدها)
+GRANT SELECT, UPDATE, DELETE ON public.profiles TO authenticated;
+GRANT SELECT, DELETE ON public.invites TO authenticated;
+GRANT SELECT, UPDATE ON public.plans TO authenticated;
+GRANT SELECT ON public.wards TO authenticated;
+GRANT SELECT, INSERT ON public.errors TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.rewards TO authenticated;
+GRANT SELECT, UPDATE ON public.notifications TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.adhkar_progress TO authenticated;
