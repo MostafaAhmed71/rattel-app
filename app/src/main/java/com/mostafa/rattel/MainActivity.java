@@ -2,6 +2,10 @@ package com.mostafa.rattel;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -26,12 +30,16 @@ public class MainActivity extends Activity {
     private WebView webView;
     private PermissionRequest pendingWebPermission;
     private static final int MIC_PERMISSION_REQUEST = 1;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 2;
+    private static final String NOTIFICATION_CHANNEL_ID = "rattel_updates";
+    private static int nextNotificationId = 1000;
     private long updateDownloadId = -1;
     private BroadcastReceiver downloadReceiver;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        createNotificationChannel();
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -91,6 +99,51 @@ public class MainActivity extends Activity {
             request.grant(request.getResources());
         } else {
             request.deny();
+        }
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+                NOTIFICATION_CHANNEL_ID, "إشعارات رُتِّل", NotificationManager.IMPORTANCE_HIGH);
+        channel.setDescription("طلبات التسميع واعتماد الأوراد والمكافآت");
+        channel.enableVibration(true);
+        nm.createNotificationChannel(channel);
+    }
+
+    private boolean hasNotificationPermission() {
+        return Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void showSystemNotification(String title, String body) {
+        if (!hasNotificationPermission()) return;
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        PendingIntent pending = PendingIntent.getActivity(this, 0, intent, flags);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
+                : new Notification.Builder(this);
+        Notification notification = builder
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle(title == null || title.isEmpty() ? "رُتِّل" : title)
+                .setContentText(body == null ? "" : body)
+                .setStyle(new Notification.BigTextStyle().bigText(body == null ? "" : body))
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
+                .build();
+        try {
+            nm.notify(nextNotificationId++, notification);
+        } catch (Exception ignored) {
+            /* التنبيه داخل التطبيق يظهر على أي حال */
         }
     }
 
@@ -176,6 +229,21 @@ public class MainActivity extends Activity {
                             MIC_PERMISSION_REQUEST);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermission() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                            NOTIFICATION_PERMISSION_REQUEST);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void showNotification(final String title, final String body) {
+            runOnUiThread(() -> showSystemNotification(title, body));
         }
 
         @JavascriptInterface

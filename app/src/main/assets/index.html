@@ -721,7 +721,8 @@ window.doClaim=async function(){
 window.doLogout=async function(){
   loading(true);
   try{ await sbFetch("/auth/v1/logout",{method:"POST",body:{}}); }catch(e){}
-  session=null; profile=null; realMode=false;
+  session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
+  var ln=document.getElementById("liveNotif"); if(ln)ln.remove();
   try{ localStorage.removeItem(SESSION_KEY); }catch(e){}
   document.getElementById("realUI").style.display="none";
   document.getElementById("splash").style.display="";
@@ -758,6 +759,8 @@ window.enterReal=async function(){
     document.getElementById("splash").style.display="none";
     document.getElementById("realUI").style.display="flex";
     await loadRealData();
+    seedLiveNotifications();
+    try{ if(window.Android&&Android.requestNotificationPermission)Android.requestNotificationPermission(); }catch(e){}
     renderReal(profile.role==="student"?"home":"dash");
     checkForUpdate();
   }catch(e){
@@ -766,24 +769,26 @@ window.enterReal=async function(){
   loading(false);
 };
 async function loadRealData(){
-  cache={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[]};
-  cache.notifications=await select("notifications","select=*&user_id=eq."+profile.id+"&order=created_at.desc&limit=30")||[];
-  try{cache.errors=await select("errors","select=*&order=created_at.desc&limit=300")||[];}catch(e){cache.errors=[];}
-  try{cache.rewards=await select("rewards","select=*&order=week_start.desc&limit=100")||[];}catch(e){cache.rewards=[];}
+  /* بناء نسخة جديدة ثم استبدالها دفعة واحدة حتى لا تفرغ الشاشة إن فشل جلب أثناء التحديث الحي */
+  var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[]};
+  next.notifications=await select("notifications","select=*&user_id=eq."+profile.id+"&order=created_at.desc&limit=30")||[];
+  try{next.errors=await select("errors","select=*&order=created_at.desc&limit=300")||[];}catch(e){next.errors=cache.errors||[];}
+  try{next.rewards=await select("rewards","select=*&order=week_start.desc&limit=100")||[];}catch(e){next.rewards=cache.rewards||[];}
   if(profile.role==="student"){
-    cache.plans=await select("plans","select=*&student_id=eq."+profile.id+"&status=eq.active&order=created_at")||[];
-    cache.wards=await select("wards","select=*&student_id=eq."+profile.id+"&order=due_on.asc,seq.asc")||[];
+    next.plans=await select("plans","select=*&student_id=eq."+profile.id+"&status=eq.active&order=created_at")||[];
+    next.wards=await select("wards","select=*&student_id=eq."+profile.id+"&order=due_on.asc,seq.asc")||[];
     var period=(new Date().getHours()<15)?"morning":"evening";
     var rows=await select("adhkar_progress","select=*&student_id=eq."+profile.id+"&day=eq."+todayRiyadh()+"&period=eq."+period)||[];
-    cache.adhkar=rows[0]||{student_id:profile.id,day:todayRiyadh(),period:period,counts:{}};
+    next.adhkar=rows[0]||{student_id:profile.id,day:todayRiyadh(),period:period,counts:{}};
   }else{
     var q=profile.role==="admin" ? "select=*&order=created_at"
       : "select=*&teacher_id=eq."+profile.id+"&role=eq.student&order=name";
-    cache.students=await select("profiles",q)||[];
-    if(profile.role==="admin") cache.profiles=cache.students;
-    cache.wards=await select("wards","select=*&order=requested_at.asc.nullslast,due_on.asc&limit=300")||[];
-    cache.plans=await select("plans","select=*&status=eq.active&order=created_at&limit=300")||[];
+    next.students=await select("profiles",q)||[];
+    if(profile.role==="admin") next.profiles=next.students;
+    next.wards=await select("wards","select=*&order=requested_at.asc.nullslast,due_on.asc&limit=300")||[];
+    next.plans=await select("plans","select=*&status=eq.active&order=created_at&limit=300")||[];
   }
+  cache=next;
 }
 async function reload(page){
   loading(true);
@@ -791,6 +796,156 @@ async function reload(page){
   catch(e){ toast(netErr(e)); }
   loading(false);
 }
+
+/* ===== التحديث الحي: طلبات التسميع والتغييرات تظهر دون تحديث يدوي ===== */
+var knownNotifIds=null, liveBusy=false, lastLiveCheck=0, liveFormDirty=false, liveNotifQueue=[], liveNotifShowing=false;
+function seedLiveNotifications(){
+  knownNotifIds={};
+  (cache.notifications||[]).forEach(function(n){ knownNotifIds[n.id]=1; });
+}
+function liveSignature(){
+  function m(list,fields){ return (list||[]).map(function(x){
+    return fields.map(function(f){ return x[f]==null?"":String(x[f]); }).join("|");
+  }).join(";"); }
+  return [
+    m(cache.notifications,["id","read_at","title"]),
+    m(cache.wards,["id","status","audio_path","requested_at","due_on","page_from","page_to"]),
+    m(cache.plans,["id","status","page_from","page_to","amount","direction","start_on"]),
+    m(cache.students,["id","name","role","teacher_id","is_active"]),
+    m(cache.errors,["id","status","category"]),
+    m(cache.rewards,["id","status","title"])
+  ].join("#");
+}
+function updateBellBadge(){
+  var unread=(cache.notifications||[]).filter(function(n){return !n.read_at;}).length;
+  document.querySelectorAll('#realPage .iconbtn[aria-label="الإشعارات"]').forEach(function(btn){
+    var badge=btn.querySelector(".badge");
+    if(unread){
+      if(!badge){ badge=document.createElement("span"); badge.className="badge"; btn.appendChild(badge); }
+      badge.textContent=(typeof ar==="function"?ar(unread):unread);
+    }else if(badge) badge.remove();
+  });
+}
+window.openLiveNotif=function(){
+  var el=document.getElementById("liveNotif"); if(el)el.remove();
+  liveNotifShowing=false;
+  if(realMode)renderReal("notifications");
+};
+window.closeLiveNotif=function(ev){
+  if(ev)ev.stopPropagation();
+  var el=document.getElementById("liveNotif"); if(el)el.remove();
+  liveNotifShowing=false; showNextLiveNotif();
+};
+function showNextLiveNotif(){
+  if(liveNotifShowing||!liveNotifQueue.length)return;
+  var n=liveNotifQueue.shift();
+  liveNotifShowing=true;
+  var el=document.createElement("div");
+  el.id="liveNotif";
+  el.setAttribute("style","position:fixed;right:14px;left:14px;top:calc(14px + env(safe-area-inset-top));z-index:80;"+
+    "background:linear-gradient(145deg,#117076,#07363a);color:#fff;border-radius:20px;padding:15px 17px;"+
+    "box-shadow:0 20px 44px rgba(8,63,67,.45);font-family:inherit;cursor:pointer;animation:bannerIn .5s both");
+  el.onclick=function(){ openLiveNotif(); };
+  el.innerHTML='<div style="display:flex;gap:10px;align-items:flex-start">'+
+    '<div style="flex:1"><div style="font-weight:900;font-size:16.5px">'+esc(n.title||"إشعار جديد")+'</div>'+
+    (n.body?'<div style="font-size:14px;line-height:1.75;color:#d7e8e6;margin-top:2px">'+esc(n.body)+'</div>':"")+
+    '<div style="font-size:12.5px;color:#f3c96b;font-weight:800;margin-top:5px">اضغط لعرض الإشعارات</div></div>'+
+    '<button aria-label="إغلاق" onclick="closeLiveNotif(event)" style="background:rgba(255,255,255,.16);color:#fff;border:0;'+
+    'border-radius:11px;width:34px;height:34px;font-size:17px;font-family:inherit;cursor:pointer">×</button></div>';
+  document.body.appendChild(el);
+  setTimeout(function(){
+    if(document.getElementById("liveNotif")===el){ el.remove(); liveNotifShowing=false; showNextLiveNotif(); }
+  },6500);
+}
+function announceNewNotifications(list){
+  if(!list.length)return;
+  try{ if(navigator.vibrate)navigator.vibrate([90,50,90]); }catch(e){}
+  list.slice(0,5).forEach(function(n){
+    try{
+      if(window.Android&&Android.showNotification)
+        Android.showNotification(n.title||"رُتِّل",n.body||"لديك إشعار جديد");
+    }catch(e){}
+  });
+  /* الأحدث أولًا في القائمة؛ اعرض الأقدم أولًا حتى يقرأ بالترتيب */
+  list.slice().reverse().forEach(function(n){ liveNotifQueue.push(n); });
+  showNextLiveNotif();
+}
+function livePageBusy(){
+  var page=window.__rattelPage||"";
+  /* لا إعادة رسم أثناء نموذج أو جلسة تسميع أو مصحف يقرأ/يستمع أو أذكار أو إعدادات */
+  if(["newplan","planedit","session","mushaf","adhkar","settings","about"].indexOf(page)>=0)return true;
+  if(page==="rewards"&&profile&&profile.role!=="student")return true; /* نموذج إنشاء مكافأة */
+  try{ if(typeof recorder!=="undefined"&&recorder&&recorder.state==="recording")return true; }catch(e){}
+  if(liveFormDirty)return true;
+  var ae=document.activeElement;
+  if(ae&&/^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)&&document.getElementById("realPage")&&
+     document.getElementById("realPage").contains(ae))return true;
+  return false;
+}
+async function refreshDetailSilently(page){
+  try{
+    if(page==="student"&&typeof studentDetail!=="undefined"&&studentDetail.id){
+      var id=studentDetail.id;
+      var r=await Promise.all([
+        select("profiles","select=*&id=eq."+id),
+        select("plans","select=*&student_id=eq."+id+"&order=created_at").catch(function(){return [];}),
+        select("wards","select=*&student_id=eq."+id+"&order=due_on.desc,seq.desc&limit=500").catch(function(){return [];}),
+        select("errors","select=*&student_id=eq."+id+"&order=created_at.desc&limit=300").catch(function(){return [];}),
+        select("rewards","select=*&student_id=eq."+id+"&order=week_start.desc&limit=100").catch(function(){return [];})
+      ]);
+      if(studentDetail.id===id&&window.__rattelPage==="student")
+        studentDetail.data={profile:(r[0]&&r[0][0])||null,plans:r[1]||[],wards:r[2]||[],errors:r[3]||[],rewards:r[4]||[]};
+    }else if(page==="plan"&&typeof planDetail!=="undefined"&&planDetail.id){
+      var pid=planDetail.id;
+      var plans=await select("plans","select=*&id=eq."+pid);
+      var plan=plans&&plans[0]; if(!plan)return;
+      var r2=await Promise.all([
+        select("wards","select=*&plan_id=eq."+pid+"&order=seq.asc").catch(function(){return [];}),
+        select("errors","select=*&student_id=eq."+plan.student_id+"&order=created_at.desc&limit=500").catch(function(){return [];}),
+        select("profiles","select=*&id=eq."+plan.student_id).catch(function(){return [];})
+      ]);
+      if(planDetail.id!==pid||window.__rattelPage!=="plan")return;
+      var wards=r2[0]||[],ids={}; wards.forEach(function(w){ids[w.id]=1;});
+      planDetail.data={plan:plan,wards:wards,
+        errors:(r2[1]||[]).filter(function(e){return ids[e.ward_id];}),
+        student:(r2[2]&&r2[2][0])||null};
+    }
+  }catch(e){ /* صامت: البيانات الأساسية حدّثت على أي حال */ }
+}
+async function liveRefresh(minGap){
+  if(!realMode||!profile||!session||liveBusy)return;
+  if(Date.now()-lastLiveCheck<(minGap==null?8000:minGap))return;
+  liveBusy=true; lastLiveCheck=Date.now();
+  var pageAtStart=window.__rattelPage||"";
+  try{
+    var before=liveSignature();
+    await loadRealData();
+    if(!realMode||!profile)return;
+    if(knownNotifIds===null)seedLiveNotifications();
+    var fresh=(cache.notifications||[]).filter(function(n){ return !knownNotifIds[n.id]&&!n.read_at; });
+    seedLiveNotifications();
+    var changed=liveSignature()!==before;
+    if(fresh.length)announceNewNotifications(fresh);
+    updateBellBadge();
+    if(changed&&window.__rattelPage===pageAtStart&&!livePageBusy()){
+      await refreshDetailSilently(pageAtStart);
+      if(realMode&&window.__rattelPage===pageAtStart&&!livePageBusy())
+        renderReal(pageAtStart,true); /* مع الحفاظ على موضع التمرير */
+    }
+    /* إن كانت الشاشة مشغولة: البيانات والعدّادات حدّثت، وإعادة الرسم عند التنقل */
+  }catch(e){ /* صامت عند غياب الشبكة؛ المحاولة التالية بعد ٣٠ ثانية */ }
+  finally{ liveBusy=false; }
+}
+setInterval(function(){ liveRefresh(0); },30000); /* فحص حي كل ٣٠ ثانية والتطبيق مفتوح ومسجل */
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="visible")liveRefresh(8000);
+});
+window.addEventListener("focus",function(){ liveRefresh(8000); });
+document.addEventListener("input",function(e){
+  var rp=document.getElementById("realPage");
+  if(rp&&e.target&&rp.contains(e.target)&&/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName))
+    liveFormDirty=true;
+},true);
 
 /* ===== rendering helpers ===== */
 function planOf(ward){ return cache.plans.filter(function(p){return p.id===ward.plan_id;})[0]||{}; }
@@ -1332,7 +1487,7 @@ var RECITERS=[
  {id:"MaherAlMuaiqly128kbps",name:"ماهر المعيقلي"},
  {id:"Alafasy_128kbps",name:"مشاري راشد العفاسي"}];
 var mushafState={surah:null,data:null,hidden:0,reciter:localStorage.getItem("rattel_reciter")||RECITERS[0].id,repeat:+(localStorage.getItem("rattel_repeat")||1),tafsir:""};
-var sessionState={wardId:null,pages:[],cat:"forgetting",audioUrl:""};
+var sessionState={wardId:null,pages:[],cat:"forgetting",audioUrl:"",loading:false,error:"",failedPages:[],token:0};
 var audioEl=null,audioQueue=[],audioLeft=1;
 function pad3(n){return ("00"+n).slice(-3);}
 function ayahAudioUrl(s,a){return "https://everyayah.com/data/"+mushafState.reciter+"/"+pad3(s)+pad3(a)+".mp3";}
@@ -1436,23 +1591,94 @@ window.ayahTap=async function(a){
 /* ===== جلسة تسميع المعلم ===== */
 function wardById(id){return cache.wards.filter(function(w){return w.id===id;})[0];}
 function wardErrors(id){return (cache.errors||[]).filter(function(e){return e.ward_id===id;});}
+function validPageData(d,p){
+  return !!(d&&d.data&&Array.isArray(d.data.ayahs)&&d.data.ayahs.length&&
+    d.data.ayahs.every(function(a){return a&&typeof a.text==="string"&&a.text&&a.surah&&a.surah.number&&a.numberInSurah;}));
+}
+async function fetchSessionPage(p){
+  var key="rattel_page_"+p,lastErr=null;
+  try{
+    var c=localStorage.getItem(key);
+    if(c){
+      var parsed=null; try{parsed=JSON.parse(c);}catch(e){}
+      if(validPageData(parsed,p))return parsed.data;
+      localStorage.removeItem(key); /* كاش تالف/قديم بلا آيات: احذفه وأعد الجلب */
+    }
+  }catch(e){}
+  for(var attempt=0;attempt<2;attempt++){
+    try{
+      var res=await fetch("https://api.alquran.cloud/v1/page/"+p+"/quran-uthmani");
+      if(!res.ok)throw new Error("مصدر المصحف رد بخطأ "+res.status+" لصفحة "+p);
+      var data=await res.json();
+      if(!validPageData(data,p))throw new Error("وصلت بيانات غير مكتملة لصفحة "+p+" من مصدر المصحف");
+      try{localStorage.setItem(key,JSON.stringify(data));}catch(e){}
+      return data.data;
+    }catch(e){
+      lastErr=(e&&e.message==="Failed to fetch")?new Error("لا يوجد اتصال بالإنترنت لجلب صفحة "+p):e;
+      if(attempt===0)await new Promise(function(r){setTimeout(r,700);});
+    }
+  }
+  throw lastErr||new Error("تعذر جلب صفحة "+p);
+}
+function wardPageRange(w){
+  var from=parseInt(w&&w.page_from,10),to=parseInt(w&&w.page_to,10);
+  if(!isFinite(from)||!isFinite(to))return null;
+  if(from>to){var t=from;from=to;to=t;}
+  from=Math.max(1,Math.min(604,from));to=Math.max(1,Math.min(604,to));
+  if(to-from>30)return null;
+  return {from:from,to:to};
+}
+async function loadSessionPages(onlyPages){
+  var w=wardById(sessionState.wardId);if(!w)return;
+  var range=wardPageRange(w),token=++sessionState.token;
+  sessionState.loading=true;sessionState.error="";renderReal("session");
+  if(!range){
+    sessionState.loading=false;
+    sessionState.error="نطاق صفحات هذا الورد غير صالح ("+(w.page_from==null?"؟":w.page_from)+"–"+(w.page_to==null?"؟":w.page_to)+")، عدّل الخطة أو راجع بيانات الورد.";
+    renderReal("session");return;
+  }
+  var wanted=onlyPages&&onlyPages.length?onlyPages.slice():[];
+  if(!wanted.length)for(var p=range.from;p<=range.to;p++)wanted.push(p);
+  var results=await Promise.all(wanted.map(async function(pg){
+    try{return {page:pg,data:await fetchSessionPage(pg)};}
+    catch(e){return {page:pg,error:(e&&e.message)||"خطأ غير معروف"};}
+  }));
+  if(token!==sessionState.token||sessionState.wardId!==w.id)return; /* جلسة أحدث فتحت أثناء الجلب */
+  var byPage={};
+  (sessionState.pages||[]).forEach(function(pg){if(pg&&pg.number)byPage[pg.number]=pg;});
+  var failed=[];
+  results.forEach(function(r){
+    if(r.data)byPage[r.page]=r.data;
+    else failed.push(r);
+  });
+  sessionState.pages=Object.keys(byPage).map(function(k){return byPage[k];})
+    .filter(function(pg){return pg.number>=range.from&&pg.number<=range.to;})
+    .sort(function(a,b){return a.number-b.number;});
+  sessionState.failedPages=failed.map(function(r){return r.page;});
+  sessionState.error=failed.length?("تعذر جلب "+failed.length+" من صفحات الورد: "+
+    failed.map(function(r){return "صفحة "+r.page+" ("+r.error+")";}).join("، ")+"."):"";
+  sessionState.loading=false;
+  renderReal("session");
+}
+window.retrySessionPages=function(){
+  var pages=sessionState.failedPages&&sessionState.failedPages.length?sessionState.failedPages:null;
+  if(pages)pages.forEach(function(p){try{localStorage.removeItem("rattel_page_"+p);}catch(e){}});
+  else sessionState.pages=[];
+  loadSessionPages(pages);
+};
 window.openSession=async function(wardId){
   var w=wardById(wardId);if(!w)return;
-  sessionState={wardId:wardId,pages:[],cat:sessionState.cat||"forgetting",audioUrl:""};
-  renderReal("session");loading(true);
-  try{
-    for(var p=w.page_from;p<=w.page_to;p++){
-      var d=await quranFetch("https://api.alquran.cloud/v1/page/"+p+"/quran-uthmani","rattel_page_"+p);
-      sessionState.pages.push(d.data);
-    }
-    if(w.audio_path){
-      try{
-        var s=await sbFetch("/storage/v1/object/sign/recitations/"+w.audio_path,{method:"POST",body:{expiresIn:3600}});
-        if(s&&s.signedURL)sessionState.audioUrl=SB_URL+"/storage/v1"+s.signedURL;
-      }catch(e){}
-    }
-  }catch(e){toast(netErr(e));}
-  loading(false);renderReal("session");
+  sessionState={wardId:wardId,pages:[],cat:sessionState.cat||"forgetting",audioUrl:"",loading:true,error:"",failedPages:[],token:sessionState.token+1};
+  renderReal("session");
+  var audioPromise=(async function(){
+    if(!w.audio_path)return;
+    try{
+      var s=await sbFetch("/storage/v1/object/sign/recitations/"+w.audio_path,{method:"POST",body:{expiresIn:3600}});
+      if(s&&s.signedURL&&sessionState.wardId===wardId){sessionState.audioUrl=SB_URL+"/storage/v1"+s.signedURL;renderReal("session");}
+    }catch(e){}
+  })();
+  await loadSessionPages(null);
+  await audioPromise;
 };
 function sessionPage(){
   var w=wardById(sessionState.wardId);
@@ -1461,7 +1687,8 @@ function sessionPage(){
   var cats=Object.keys(ERR_CATS).map(function(c){
     return '<button class="'+(sessionState.cat===c?"on":"")+'" onclick="setSessionCat(\''+c+'\')">'+ERR_CATS[c]+'</button>';
   }).join("");
-  var pages=sessionState.pages.length?sessionState.pages.map(function(pg){
+  var validPages=(sessionState.pages||[]).filter(function(pg){return pg&&Array.isArray(pg.ayahs)&&pg.ayahs.length;});
+  var pages=validPages.length?validPages.map(function(pg){
     var ayahs=pg.ayahs.map(function(a){
       var words=a.text.split(/\s+/).map(function(word,wi){
         var has=errs.some(function(e){return e.surah===a.surah.number&&e.ayah===a.numberInSurah&&e.word_index===wi&&e.status!=="approved";});
@@ -1470,7 +1697,10 @@ function sessionPage(){
       return words+' <span style="color:var(--gold);font-size:19px">﴿'+ar(a.numberInSurah)+'﴾</span> ';
     }).join("");
     return '<div class="mushaf-page"><div class="surah-name">صفحة '+ar(pg.number)+'</div><div class="quran" style="font-size:25px">'+ayahs+'</div></div>';
-  }).join(""):emptyBox("جارٍ جلب نص صفحات الورد…");
+  }).join(""):"";
+  var sessionStatus=sessionState.loading&&!validPages.length?emptyBox("جارٍ جلب نص صفحات الورد من مصدر المصحف…")
+    :(sessionState.error?'<div class="card" style="border:1.5px solid #d97706"><b style="color:#b45309">تعذر جلب نص الورد كاملًا</b><p style="line-height:1.9;margin:8px 0">'+esc(sessionState.error)+'</p><button class="btn" onclick="retrySessionPages()">إعادة جلب نص الورد</button></div>'
+    :(!validPages.length?'<div class="card"><b>لم يصل نص صفحات الورد بعد</b><p style="line-height:1.9;margin:8px 0">اضغط الزر لإعادة الجلب من مصدر المصحف.</p><button class="btn" onclick="retrySessionPages()">إعادة جلب نص الورد</button></div>':""));
   var errList=errs.length?errs.map(function(e){
     var st=e.status==="open"?"مفتوح":e.status==="corrected"?"صُحّح وبانتظار اعتمادك":"اعتُمد تصحيحه";
     return '<div class="student"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
@@ -1481,7 +1711,7 @@ function sessionPage(){
     (w.request_note?'<div class="note"><b>ملاحظة الطالب</b><small>'+esc(w.request_note)+'</small></div>':"")+
     (sessionState.audioUrl?'<div class="card"><b style="color:var(--petrol)">التسميع الصوتي المرسَل</b><audio controls style="width:100%;margin-top:10px" src="'+esc(sessionState.audioUrl)+'"></audio></div>':
       (w.audio_path?emptyBox("أرسل الطالب تسجيلًا، لكن تعذر فتحه. تأكد من تشغيل قسم التخزين في قاعدة البيانات."):""))+
-    '<div class="sec"><h2>تصنيف الخطأ</h2></div><div class="chips">'+cats+'</div>'+pages+
+    '<div class="sec"><h2>تصنيف الخطأ</h2></div><div class="chips">'+cats+'</div>'+sessionStatus+pages+
     '<div class="sec"><h2>أخطاء الورد ('+ar(errs.length)+')</h2></div>'+
     '<div style="display:flex;flex-direction:column;gap:9px">'+errList+'</div>'+
     '<button class="btn" onclick="sessionDecide(true)">اعتماد الإتقان وفتح التالي</button>'+
@@ -2120,7 +2350,9 @@ document.addEventListener("pointerdown",function(e){
 /* ===== real shell ===== */
 var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["report","تقاريري"],["settings","الإعدادات"]];
 var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["newplan","خطة جديدة"],["mushaf","المصحف"],["rewards","المكافآت"],["settings","الإعدادات"]];
-function renderReal(page){
+function renderReal(page,keepScroll){
+  var savedScroll=keepScroll?(window.scrollY||window.pageYOffset||0):0;
+  liveFormDirty=false;
   window.__rattelPage=page;
   var isStudent=profile.role==="student";
   var nav=isStudent?NAV_STUDENT:NAV_TEACHER;
@@ -2158,7 +2390,7 @@ function renderReal(page){
       ind.style.transform="translateX(calc("+((nav.length-1-activeIdx))+" * (100% + 2px)))";}
   });
   animateFx();
-  window.scrollTo(0,0);
+  window.scrollTo(0,savedScroll);
 }
 window.realGo=function(page){ if(realMode){ buzz(12); renderReal(page); } };
 
