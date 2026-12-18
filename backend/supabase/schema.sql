@@ -1725,3 +1725,54 @@ REVOKE ALL ON FUNCTION public.record_ward_grade(UUID, INT, INT, INT) FROM PUBLIC
 REVOKE ALL ON FUNCTION public.delete_session_error(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.record_ward_grade(UUID, INT, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.delete_session_error(UUID) TO authenticated;
+
+-- ===========================================================================
+-- إصلاح: تعارض أسماء الأعمدة مع متغيرات الإخراج في دوال رفيقي
+-- (column "teacher_id" does not exist عند register_self_student)
+-- آمن لإعادة التشغيل.
+-- ===========================================================================
+CREATE OR REPLACE FUNCTION public.register_self_student(p_name TEXT DEFAULT '')
+RETURNS public.profiles
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+#variable_conflict use_column
+DECLARE v_profile public.profiles%ROWTYPE;
+BEGIN
+    IF auth.uid() IS NULL THEN RAISE EXCEPTION 'سجّل الدخول أولًا'; END IF;
+    IF EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid()) THEN
+        RAISE EXCEPTION 'حسابك مهيأ بالفعل';
+    END IF;
+    INSERT INTO public.profiles (id, role, name, teacher_id, self_mode)
+    VALUES (auth.uid(), 'student', COALESCE(p_name, ''), NULL, TRUE)
+    RETURNING * INTO v_profile;
+    RETURN v_profile;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.link_teacher_invite(p_token TEXT)
+RETURNS public.profiles
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+#variable_conflict use_column
+DECLARE
+    v_invite public.invites%ROWTYPE;
+    v_profile public.profiles%ROWTYPE;
+BEGIN
+    IF auth.uid() IS NULL THEN RAISE EXCEPTION 'سجّل الدخول أولًا'; END IF;
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'الربط بمعلم لصاحب وضع رفيقي فقط';
+    END IF;
+    SELECT * INTO v_invite FROM public.invites
+     WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex')
+       AND role = 'student' AND teacher_id IS NOT NULL
+       AND used_at IS NULL AND expires_at > now()
+     FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'رمز دعوة المعلم غير صالح أو منتهٍ'; END IF;
+    PERFORM set_config('rattel.allow_profile_guard', '1', TRUE);
+    UPDATE public.profiles
+       SET teacher_id = v_invite.teacher_id, self_mode = FALSE
+     WHERE id = auth.uid()
+    RETURNING * INTO v_profile;
+    PERFORM set_config('rattel.allow_profile_guard', '', TRUE);
+    UPDATE public.invites SET used_at = now(), used_by = auth.uid() WHERE id = v_invite.id;
+    INSERT INTO public.notifications (user_id, type, title)
+    VALUES (v_invite.teacher_id, 'invite', 'ارتبط بك طالب كان يحفظ بنفسه في وضع رفيقي');
+    RETURN v_profile;
+END $$;
