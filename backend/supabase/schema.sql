@@ -1304,3 +1304,424 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.set_live_revealed_ayahs(UUID, JSONB) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.set_live_revealed_ayahs(UUID, JSONB) TO authenticated;
+
+-- ===========================================================================
+-- وضع «رفيقي»: طالب يحفظ بنفسه دون معلم
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم على مشروع Supabase حتى يعمل
+-- التسجيل دون دعوة وإنشاء الخطط والاعتماد الذاتي؛ قبله يعرض التطبيق
+-- تنبيهًا صريحًا بذلك ولا يتأثر تسجيل الدعوة القائم.
+-- القواعد:
+--   * profiles.self_mode = TRUE لطالب بلا معلم فقط (teacher_id فارغ).
+--   * الاعتماد/الإعادة/إنشاء الخطة ذاتيًا لصاحب «رفيقي» وحده؛ طالب مع
+--     معلم لا يستطيع اعتماد نفسه لأن كل دالة تتحقق من self_mode وملكية
+--     الورد، وself_mode لا يُغيَّر بتحديث مباشر (حارس الملف الشخصي).
+--   * قواعد الورد المقفول وحجب المراجعة البعيدة المستحقة كما هي تمامًا.
+--   * الربط بمعلم لاحقًا بدعوة طالب عادية دون فقد أي تقدم: يصبح
+--     teacher_id هو معلم الدعوة وينطفئ self_mode في نفس العملية.
+-- ===========================================================================
+ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS self_mode BOOLEAN NOT NULL DEFAULT FALSE;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'profiles_self_mode_check') THEN
+        ALTER TABLE public.profiles ADD CONSTRAINT profiles_self_mode_check
+            CHECK (NOT self_mode OR (role = 'student' AND teacher_id IS NULL));
+    END IF;
+END $$;
+
+-- هل هذا الطالب في وضع «رفيقي» (بلا معلم)؟
+CREATE OR REPLACE FUNCTION public.is_self_student(p_student UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT EXISTS (SELECT 1 FROM public.profiles
+                   WHERE id = p_student AND role = 'student'
+                     AND self_mode AND teacher_id IS NULL AND is_active)
+$$;
+
+-- حارس الملف الشخصي: يشمل self_mode، ويسمح لدوال رفيقي الموثوقة فقط
+-- (security definer تضع علامة جلسة محلية) بتغيير المعلم/الوضع عند الربط.
+CREATE OR REPLACE FUNCTION public.guard_profile_role() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    IF (NEW.role <> OLD.role
+        OR NEW.teacher_id IS DISTINCT FROM OLD.teacher_id
+        OR NEW.self_mode IS DISTINCT FROM OLD.self_mode)
+       AND auth.uid() IS NOT NULL
+       AND COALESCE(current_setting('rattel.allow_profile_guard', TRUE), '') <> '1'
+       AND NOT EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role = 'admin') THEN
+        RAISE EXCEPTION 'لا يمكن تغيير الدور أو المعلم أو وضع رفيقي إلا بواسطة المدير';
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_guard_profile ON public.profiles;
+CREATE TRIGGER trg_guard_profile BEFORE UPDATE ON public.profiles
+    FOR EACH ROW EXECUTE FUNCTION public.guard_profile_role();
+
+-- تسجيل «رفيقي» دون دعوة: ملف طالب بلا معلم لحساب مصادقة قائم بلا ملف.
+CREATE OR REPLACE FUNCTION public.register_self_student(p_name TEXT DEFAULT '')
+RETURNS public.profiles
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_profile public.profiles%ROWTYPE;
+BEGIN
+    IF auth.uid() IS NULL THEN RAISE EXCEPTION 'سجّل الدخول أولًا'; END IF;
+    IF EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid()) THEN
+        RAISE EXCEPTION 'حسابك مهيأ بالفعل';
+    END IF;
+    INSERT INTO public.profiles (id, role, name, teacher_id, self_mode)
+    VALUES (auth.uid(), 'student', COALESCE(p_name, ''), NULL, TRUE)
+    RETURNING * INTO v_profile;
+    RETURN v_profile;
+END $$;
+
+-- إنشاء الخطة: نفس توليد الأوراد، مع السماح لصاحب «رفيقي» بإنشاء خطته
+-- لنفسه فقط (p_student_id = هو). طالب مع معلم يبقى ممنوعًا.
+CREATE OR REPLACE FUNCTION public.create_plan_with_wards(
+    p_student_id UUID, p_type TEXT,
+    p_page_from INT, p_page_to INT,
+    p_amount TEXT DEFAULT 'full_page',
+    p_days SMALLINT[] DEFAULT '{0,1,2,3,4,5,6}',
+    p_direction TEXT DEFAULT 'ascending',
+    p_starts_on DATE DEFAULT CURRENT_DATE,
+    p_surah_from INT DEFAULT NULL, p_surah_to INT DEFAULT NULL)
+RETURNS public.plans
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_plan public.plans%ROWTYPE;
+    v_step NUMERIC := CASE p_amount
+        WHEN 'half_page' THEN 0.5 WHEN 'full_page' THEN 1
+        WHEN 'two_pages' THEN 2 WHEN 'quarter_juz' THEN 5 ELSE 1 END;
+    v_lo INT := LEAST(p_page_from, p_page_to);
+    v_hi INT := GREATEST(p_page_from, p_page_to);
+    v_pos NUMERIC;
+    v_seq INT := 0;
+    v_due DATE := p_starts_on;
+    v_from INT; v_to INT;
+BEGIN
+    IF NOT (public.is_teacher_of(p_student_id) OR public.is_admin()
+            OR (p_student_id = auth.uid() AND public.is_self_student(p_student_id))) THEN
+        RAISE EXCEPTION 'الخطة ينشئها معلم الطالب أو المدير فقط، أو الطالب نفسه في وضع رفيقي';
+    END IF;
+    IF p_type NOT IN ('basic_review', 'new_memorization', 'far_review') THEN
+        RAISE EXCEPTION 'نوع الخطة غير صحيح';
+    END IF;
+    IF p_days IS NULL OR array_length(p_days, 1) IS NULL THEN
+        p_days := '{0,1,2,3,4,5,6}';
+    END IF;
+
+    INSERT INTO public.plans (student_id, type, surah_from, surah_to, page_from, page_to,
+                              amount, days, direction, starts_on, created_by)
+    VALUES (p_student_id, p_type, p_surah_from, p_surah_to, v_lo, v_hi,
+            p_amount, p_days, p_direction, p_starts_on, auth.uid())
+    RETURNING * INTO v_plan;
+
+    v_pos := CASE WHEN p_direction = 'descending' THEN v_hi + 1 - v_step ELSE v_lo END;
+    WHILE (p_direction <> 'descending' AND v_pos <= v_hi)
+       OR (p_direction = 'descending' AND v_pos + v_step - 1 >= v_lo) LOOP
+        v_seq := v_seq + 1;
+        v_from := GREATEST(v_lo, FLOOR(v_pos)::INT);
+        v_to := LEAST(v_hi, CEIL(v_pos + v_step - 0.5)::INT);
+        WHILE NOT (EXTRACT(DOW FROM v_due)::SMALLINT = ANY (p_days)) LOOP
+            v_due := v_due + 1;
+        END LOOP;
+        INSERT INTO public.wards (plan_id, student_id, seq, page_from, page_to, due_on, status)
+        VALUES (v_plan.id, p_student_id, v_seq, v_from, v_to, v_due,
+                CASE WHEN v_seq = 1 THEN 'ready' ELSE 'locked' END);
+        v_due := v_due + 1;
+        v_pos := v_pos + CASE WHEN p_direction = 'descending' THEN -v_step ELSE v_step END;
+        EXIT WHEN v_seq > 2000;
+    END LOOP;
+
+    UPDATE public.plans SET ends_on = v_due - 1 WHERE id = v_plan.id
+    RETURNING * INTO v_plan;
+    RETURN v_plan;
+END $$;
+
+-- غلاف صريح لواجهة «رفيقي»: خطتي لنفسي فقط.
+CREATE OR REPLACE FUNCTION public.create_self_plan(
+    p_type TEXT, p_page_from INT, p_page_to INT,
+    p_amount TEXT DEFAULT 'full_page',
+    p_days SMALLINT[] DEFAULT '{0,1,2,3,4,5,6}',
+    p_direction TEXT DEFAULT 'ascending',
+    p_starts_on DATE DEFAULT CURRENT_DATE,
+    p_surah_from INT DEFAULT NULL, p_surah_to INT DEFAULT NULL)
+RETURNS public.plans
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'إنشاء الخطة ذاتيًا لصاحب وضع رفيقي فقط';
+    END IF;
+    RETURN public.create_plan_with_wards(auth.uid(), p_type, p_page_from, p_page_to,
+        p_amount, p_days, p_direction, p_starts_on, p_surah_from, p_surah_to);
+END $$;
+
+-- تسجيل خطأ ذاتي في وردي: خطأ حقيقي بأنواعه وموضعه، يظهر في مراجعة أخطائي.
+CREATE OR REPLACE FUNCTION public.record_self_error(
+    p_ward_id UUID, p_page INT, p_surah INT, p_ayah INT,
+    p_word_text TEXT, p_category TEXT,
+    p_verse_key TEXT DEFAULT NULL,
+    p_word_position_from INT DEFAULT NULL,
+    p_word_position_to INT DEFAULT NULL,
+    p_note TEXT DEFAULT NULL)
+RETURNS public.errors
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_ward public.wards%ROWTYPE; v_err public.errors%ROWTYPE;
+BEGIN
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'تسجيل الخطأ ذاتيًا لصاحب وضع رفيقي فقط';
+    END IF;
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id;
+    IF NOT FOUND OR v_ward.student_id <> auth.uid() THEN
+        RAISE EXCEPTION 'هذا الورد ليس وردك';
+    END IF;
+    IF v_ward.status NOT IN ('ready', 'requested', 'needs_repeat') THEN
+        RAISE EXCEPTION 'لا تُسجَّل أخطاء على ورد مقفول أو معتمد';
+    END IF;
+    INSERT INTO public.errors (ward_id, student_id, page, surah, ayah, word_index,
+                               word_text, category, note, created_by,
+                               verse_key, word_position_from, word_position_to)
+    VALUES (p_ward_id, auth.uid(), p_page, p_surah, p_ayah,
+            CASE WHEN p_word_position_from IS NULL THEN NULL ELSE p_word_position_from - 1 END,
+            p_word_text, p_category, p_note, auth.uid(),
+            p_verse_key, p_word_position_from, p_word_position_to)
+    RETURNING * INTO v_err;
+    RETURN v_err;
+END $$;
+
+-- اعتماد الإتقان: معلم الطالب/المدير، أو صاحب «رفيقي» لورده وحده.
+-- حجب الخطأ المفتوح والمراجعة البعيدة المستحقة كما هو دون تغيير.
+CREATE OR REPLACE FUNCTION public.approve_ward(p_ward_id UUID, p_note TEXT DEFAULT NULL)
+RETURNS public.wards
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+    v_ward public.wards%ROWTYPE;
+    v_plan public.plans%ROWTYPE;
+    v_today DATE := (now() AT TIME ZONE 'Asia/Riyadh')::DATE;
+    v_mastered INT;
+    v_self BOOLEAN;
+BEGIN
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    v_self := v_ward.student_id = auth.uid() AND public.is_self_student(v_ward.student_id);
+    IF NOT (public.is_teacher_of(v_ward.student_id) OR public.is_admin() OR v_self) THEN
+        RAISE EXCEPTION 'الاعتماد من معلم الطالب فقط، أو الطالب نفسه في وضع رفيقي';
+    END IF;
+    IF v_ward.status <> 'requested' THEN
+        RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.errors
+               WHERE ward_id = p_ward_id AND status IN ('open', 'corrected')) THEN
+        RAISE EXCEPTION 'يوجد خطأ مفتوح يحجب اعتماد الإتقان';
+    END IF;
+    SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
+    IF v_plan.type <> 'far_review' AND EXISTS (
+        SELECT 1 FROM public.wards w JOIN public.plans p ON p.id = w.plan_id
+         WHERE w.student_id = v_ward.student_id AND p.type = 'far_review'
+           AND p.status = 'active' AND w.status IN ('ready', 'requested', 'needs_repeat')
+           AND w.due_on <= v_today) THEN
+        RAISE EXCEPTION 'المراجعة البعيدة مستحقة أولًا';
+    END IF;
+
+    UPDATE public.wards
+       SET status = 'approved', decided_at = now(), decided_by = auth.uid(),
+           decision_note = p_note
+     WHERE id = p_ward_id RETURNING * INTO v_ward;
+
+    UPDATE public.wards SET status = 'ready'
+     WHERE plan_id = v_ward.plan_id AND seq = v_ward.seq + 1 AND status = 'locked';
+
+    INSERT INTO public.notifications (user_id, type, title, ward_id)
+    VALUES (v_ward.student_id, 'ward_approved',
+            CASE WHEN v_self THEN 'اعتمدتَ إتقان وردك بنفسك'
+                 ELSE 'اعتمد معلمك إتقان الورد' END, p_ward_id);
+
+    IF v_plan.type = 'basic_review' AND NOT EXISTS (
+        SELECT 1 FROM public.plans
+         WHERE student_id = v_ward.student_id AND type = 'far_review' AND status = 'active') THEN
+        SELECT COALESCE(SUM(w.page_to - w.page_from + 1), 0) INTO v_mastered
+          FROM public.wards w JOIN public.plans p ON p.id = w.plan_id
+         WHERE w.student_id = v_ward.student_id AND p.type = 'basic_review'
+           AND w.status = 'approved';
+        IF v_mastered >= 60 THEN
+            PERFORM public.create_plan_with_wards(
+                v_ward.student_id, 'far_review',
+                v_plan.page_from, LEAST(604, v_plan.page_from + 59),
+                'quarter_juz', '{0,1,2,3,4,5,6}', 'ascending', v_today);
+            INSERT INTO public.notifications (user_id, type, title)
+            VALUES (v_ward.student_id, 'far_review_due', 'فُعّلت خطتك للمراجعة البعيدة');
+        END IF;
+    END IF;
+    RETURN v_ward;
+END $$;
+
+-- طلب الإعادة: معلم الطالب/المدير، أو صاحب «رفيقي» لورده وحده.
+CREATE OR REPLACE FUNCTION public.repeat_ward(p_ward_id UUID, p_note TEXT DEFAULT NULL)
+RETURNS public.wards
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_ward public.wards%ROWTYPE; v_self BOOLEAN;
+BEGIN
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    v_self := v_ward.student_id = auth.uid() AND public.is_self_student(v_ward.student_id);
+    IF NOT (public.is_teacher_of(v_ward.student_id) OR public.is_admin() OR v_self) THEN
+        RAISE EXCEPTION 'قرار الإعادة من معلم الطالب فقط، أو الطالب نفسه في وضع رفيقي';
+    END IF;
+    IF v_ward.status <> 'requested' THEN
+        RAISE EXCEPTION 'الورد ليس بانتظار القرار';
+    END IF;
+    UPDATE public.wards
+       SET status = 'needs_repeat', decided_at = now(), decided_by = auth.uid(),
+           decision_note = p_note
+     WHERE id = p_ward_id RETURNING * INTO v_ward;
+    INSERT INTO public.notifications (user_id, type, title, body, ward_id)
+    VALUES (v_ward.student_id, 'ward_needs_repeat',
+            CASE WHEN v_self THEN 'قررتَ إعادة الورد' ELSE 'طلب معلمك إعادة الورد' END,
+            p_note, p_ward_id);
+    RETURN v_ward;
+END $$;
+
+-- تصحيح الخطأ: طالب مع معلم ينتظر اعتماد معلمه كما هو؛ صاحب «رفيقي»
+-- لا معلم له فيُعتمد تصحيحه مباشرة حتى لا يحجب اعتماد ورده للأبد.
+CREATE OR REPLACE FUNCTION public.correct_error(p_error_id UUID)
+RETURNS public.errors
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_err public.errors%ROWTYPE;
+BEGIN
+    SELECT * INTO v_err FROM public.errors WHERE id = p_error_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الخطأ غير موجود'; END IF;
+    IF v_err.student_id <> auth.uid() THEN RAISE EXCEPTION 'هذا الخطأ ليس خطأك'; END IF;
+    IF v_err.status <> 'open' THEN RAISE EXCEPTION 'الخطأ ليس مفتوحًا'; END IF;
+    IF public.is_self_student(auth.uid()) THEN
+        UPDATE public.errors
+           SET status = 'approved', corrected_at = now(),
+               approved_at = now(), approved_by = auth.uid()
+         WHERE id = p_error_id RETURNING * INTO v_err;
+    ELSE
+        UPDATE public.errors SET status = 'corrected', corrected_at = now()
+         WHERE id = p_error_id RETURNING * INTO v_err;
+    END IF;
+    RETURN v_err;
+END $$;
+
+-- ربط صاحب «رفيقي» بمعلم لاحقًا بدعوة طالب عادية، دون فقد أي تقدم.
+CREATE OR REPLACE FUNCTION public.link_teacher_invite(p_token TEXT)
+RETURNS public.profiles
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+    v_invite public.invites%ROWTYPE;
+    v_profile public.profiles%ROWTYPE;
+BEGIN
+    IF auth.uid() IS NULL THEN RAISE EXCEPTION 'سجّل الدخول أولًا'; END IF;
+    IF NOT public.is_self_student(auth.uid()) THEN
+        RAISE EXCEPTION 'الربط بمعلم لصاحب وضع رفيقي فقط';
+    END IF;
+    SELECT * INTO v_invite FROM public.invites
+     WHERE token_hash = encode(digest(p_token, 'sha256'), 'hex')
+       AND role = 'student' AND teacher_id IS NOT NULL
+       AND used_at IS NULL AND expires_at > now()
+     FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'رمز دعوة المعلم غير صالح أو منتهٍ'; END IF;
+
+    PERFORM set_config('rattel.allow_profile_guard', '1', TRUE);
+    UPDATE public.profiles
+       SET teacher_id = v_invite.teacher_id, self_mode = FALSE
+     WHERE id = auth.uid()
+    RETURNING * INTO v_profile;
+    PERFORM set_config('rattel.allow_profile_guard', '', TRUE);
+
+    UPDATE public.invites SET used_at = now(), used_by = auth.uid() WHERE id = v_invite.id;
+    INSERT INTO public.notifications (user_id, type, title)
+    VALUES (v_invite.teacher_id, 'invite', 'ارتبط بك طالب كان يحفظ بنفسه في وضع رفيقي');
+    RETURN v_profile;
+END $$;
+
+REVOKE ALL ON FUNCTION public.is_self_student(UUID) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.register_self_student(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_self_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.record_self_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.link_teacher_invite(TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.is_self_student(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.register_self_student(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_self_plan(TEXT, INT, INT, TEXT, SMALLINT[], TEXT, DATE, INT, INT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_self_error(UUID, INT, INT, INT, TEXT, TEXT, TEXT, INT, INT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.link_teacher_invite(TEXT) TO authenticated;
+
+-- ===========================================================================
+-- حزمة المعلم: حفظ درجة الورد تاريخيًا + التراجع عن آخر خطأ في الجلسة
+-- آمن لإعادة التشغيل. يجب تنفيذ هذا القسم على مشروع Supabase حتى تُحفظ
+-- الدرجة في قاعدة البيانات ويعمل حذف الخطأ؛ قبله تحسب الواجهة الدرجة من
+-- الأخطاء وصفحات الورد بنفس معادلة شاشة النتيجة، ويعرض زر التراجع تنبيهًا
+-- صريحًا بضرورة التنفيذ ولا يحذف شيئًا من الشاشة وحدها.
+-- القواعد:
+--   * الدرجة تُحفظ على الورد نفسه عند قرار المعلم (اعتماد/إعادة) فقط،
+--     وبواسطة معلم الطالب أو المدير أو صاحب «رفيقي» لورده وحده.
+--   * حذف الخطأ لمن سجّله بنفسه فقط (created_by) وهو معلم الطالب أو
+--     المدير، وخطأ غير معتمد التصحيح، وورد لم يُعتمد بعد؛ لا سياسة حذف
+--     عامة على جدول errors.
+-- ===========================================================================
+ALTER TABLE public.wards
+    ADD COLUMN IF NOT EXISTS grade_score SMALLINT
+        CHECK (grade_score IS NULL OR grade_score BETWEEN 0 AND 100),
+    ADD COLUMN IF NOT EXISTS grade_words INTEGER
+        CHECK (grade_words IS NULL OR grade_words >= 0),
+    ADD COLUMN IF NOT EXISTS grade_error_words INTEGER
+        CHECK (grade_error_words IS NULL OR grade_error_words >= 0),
+    ADD COLUMN IF NOT EXISTS grade_recorded_at TIMESTAMPTZ;
+
+-- حفظ درجة الورد عند القرار: الدرجة محسوبة في الواجهة من كلمات الورد
+-- وأخطائه (نفس معادلة شاشة النتيجة) لأن عدد كلمات الصفحة في بيانات
+-- المصحف داخل التطبيق لا في قاعدة البيانات.
+CREATE OR REPLACE FUNCTION public.record_ward_grade(
+    p_ward_id UUID, p_score INT, p_words INT DEFAULT 0,
+    p_error_words INT DEFAULT 0)
+RETURNS public.wards
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_ward public.wards%ROWTYPE; v_self BOOLEAN;
+BEGIN
+    IF p_score IS NULL OR p_score < 0 OR p_score > 100
+       OR COALESCE(p_words, 0) < 0 OR COALESCE(p_error_words, 0) < 0 THEN
+        RAISE EXCEPTION 'قيم الدرجة غير صحيحة';
+    END IF;
+    SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
+    v_self := v_ward.student_id = auth.uid()
+              AND public.is_self_student(v_ward.student_id);
+    IF NOT (public.is_teacher_of(v_ward.student_id) OR public.is_admin() OR v_self) THEN
+        RAISE EXCEPTION 'حفظ الدرجة من معلم الطالب فقط، أو الطالب نفسه في وضع رفيقي';
+    END IF;
+    IF v_ward.status NOT IN ('approved', 'needs_repeat') THEN
+        RAISE EXCEPTION 'الدرجة تُحفظ بعد قرار الاعتماد أو الإعادة فقط';
+    END IF;
+    UPDATE public.wards
+       SET grade_score = p_score, grade_words = COALESCE(p_words, 0),
+           grade_error_words = COALESCE(p_error_words, 0),
+           grade_recorded_at = now()
+     WHERE id = p_ward_id RETURNING * INTO v_ward;
+    RETURN v_ward;
+END $$;
+
+-- التراجع عن خطأ سجّله المعلم في جلسته: حذف فعلي مقيد بمسجّله.
+CREATE OR REPLACE FUNCTION public.delete_session_error(p_error_id UUID)
+RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE v_err public.errors%ROWTYPE; v_ward_status TEXT;
+BEGIN
+    SELECT * INTO v_err FROM public.errors WHERE id = p_error_id FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'الخطأ غير موجود'; END IF;
+    IF v_err.created_by <> auth.uid()
+       OR NOT (public.is_teacher_of(v_err.student_id) OR public.is_admin()) THEN
+        RAISE EXCEPTION 'حذف الخطأ لمن سجّله من معلمي الطالب فقط';
+    END IF;
+    IF v_err.status = 'approved' THEN
+        RAISE EXCEPTION 'لا يُحذف خطأ اعتُمد تصحيحه';
+    END IF;
+    SELECT status INTO v_ward_status FROM public.wards WHERE id = v_err.ward_id;
+    IF v_ward_status = 'approved' THEN
+        RAISE EXCEPTION 'لا تُحذف أخطاء ورد معتمد';
+    END IF;
+    DELETE FROM public.errors WHERE id = p_error_id;
+    RETURN jsonb_build_object('deleted', TRUE, 'error_id', v_err.id,
+                              'ward_id', v_err.ward_id);
+END $$;
+
+REVOKE ALL ON FUNCTION public.record_ward_grade(UUID, INT, INT, INT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_session_error(UUID) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.record_ward_grade(UUID, INT, INT, INT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_session_error(UUID) TO authenticated;

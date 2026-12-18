@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>رُتِّل — مراجعة القرآن بطريقة ممتعة</title>
+<meta name="description" content="رُتِّل: منصة حفظ ومراجعة القرآن الكريم بإشراف معلم — مصحف كلمة كلمة، جلسات مباشرة، رفيقي، ودرجات وتقارير.">
+<style>
+:root{
+  --ivory:#f7f1e3; --card:#fffdf7; --petrol:#0b4a4e; --petrol2:#0e5a5e;
+  --orange:#e86a17; --gold:#e0a11c; --ink:#17323a; --muted:#5f7378;
+  --line:#e9dec6; --shadow:0 18px 44px rgba(11,74,78,.14),0 4px 12px rgba(11,74,78,.07);
+}
+@media (prefers-color-scheme:dark){
+  :root{--ivory:#0d2226;--card:#123036;--ink:#f2ead6;--muted:#a9bcbc;--line:#1f454c;
+        --shadow:0 18px 44px rgba(0,0,0,.45)}
+}
+html[data-theme="dark"]{--ivory:#0d2226;--card:#123036;--ink:#f2ead6;--muted:#a9bcbc;--line:#1f454c;
+  --shadow:0 18px 44px rgba(0,0,0,.45)}
+html[data-theme="light"]{--ivory:#f7f1e3;--card:#fffdf7;--ink:#17323a;--muted:#5f7378;--line:#e9dec6;
+  --shadow:0 18px 44px rgba(11,74,78,.14),0 4px 12px rgba(11,74,78,.07)}
+*{box-sizing:border-box;margin:0}
+body{font-family:"Noto Sans Arabic","Segoe UI",Tahoma,Arial,sans-serif;background:var(--ivory);
+  color:var(--ink);line-height:1.9;overflow-x:hidden}
+.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+header{position:sticky;top:0;z-index:10;backdrop-filter:blur(10px);
+  background:color-mix(in srgb,var(--ivory) 86%,transparent);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:12px;padding:12px 0}
+.logo{display:flex;align-items:center;gap:10px;font-weight:900;font-size:22px;color:var(--petrol)}
+html[data-theme="dark"] .logo{color:var(--gold)}
+@media (prefers-color-scheme:dark){.logo{color:var(--gold)}}
+.bar nav{margin-inline-start:auto;display:flex;gap:8px;align-items:center}
+.bar nav a{color:var(--ink);text-decoration:none;font-weight:700;padding:8px 12px;border-radius:12px}
+.bar nav a:hover{background:var(--card)}
+.theme-btn{border:1px solid var(--line);background:var(--card);color:var(--ink);
+  border-radius:12px;padding:8px 14px;font-family:inherit;font-weight:700;cursor:pointer}
+.hero{text-align:center;padding:72px 0 40px;position:relative}
+.hero .mark{width:118px;height:118px;margin:0 auto 10px}
+h1{font-family:"Noto Kufi Arabic","Noto Sans Arabic",Tahoma,sans-serif;
+  font-size:clamp(54px,11vw,96px);line-height:1.25;color:var(--petrol)}
+html[data-theme="dark"] h1{color:#f2ead6}
+@media (prefers-color-scheme:dark){h1{color:#f2ead6}}
+.tagline{font-size:clamp(20px,4vw,30px);font-weight:800;color:var(--orange)}
+.hero p.lead{max-width:640px;margin:16px auto 0;color:var(--muted);font-size:18px}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-top:32px}
+.btn{display:inline-flex;align-items:center;gap:10px;text-decoration:none;font-weight:900;
+  font-size:18px;padding:15px 30px;border-radius:18px;border:0;cursor:pointer;font-family:inherit;
+  transition:transform .18s ease,box-shadow .18s ease}
+.btn:active{transform:scale(.97)}
+.btn-main{background:linear-gradient(135deg,var(--orange),#f2852c);color:#fff;
+  box-shadow:0 14px 30px rgba(232,106,23,.35)}
+.btn-web{background:var(--petrol);color:#fff;box-shadow:0 14px 30px rgba(11,74,78,.3)}
+.btn svg{width:22px;height:22px}
+.note{margin-top:14px;color:var(--muted);font-size:14px}
+section{padding:52px 0}
+h2{font-family:"Noto Kufi Arabic","Noto Sans Arabic",Tahoma,sans-serif;
+  font-size:clamp(28px,5vw,40px);text-align:center;color:var(--petrol)}
+html[data-theme="dark"] h2{color:var(--gold)}
+@media (prefers-color-scheme:dark){h2{color:var(--gold)}}
+.sub{text-align:center;color:var(--muted);max-width:620px;margin:8px auto 34px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:18px}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:26px;
+  box-shadow:var(--shadow)}
+.feat .ic{width:56px;height:56px;border-radius:17px;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--petrol),var(--petrol2));color:#fff;margin-bottom:14px}
+.feat:nth-child(3n+2) .ic{background:linear-gradient(135deg,var(--orange),#f2852c)}
+.feat:nth-child(3n) .ic{background:linear-gradient(135deg,var(--gold),#f0bc4a)}
+.feat .ic svg{width:28px;height:28px}
+.feat h3{font-size:20px;margin-bottom:6px}
+.feat p{color:var(--muted)}
+.shots{display:flex;gap:22px;justify-content:center;flex-wrap:wrap}
+.phone{width:min(272px,82vw);border-radius:36px;padding:10px;background:var(--petrol);
+  box-shadow:var(--shadow)}
+.phone img{width:100%;display:block;border-radius:28px}
+.shots figcaption{text-align:center;font-weight:800;margin-top:12px}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;counter-reset:s}
+.step{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:26px;text-align:center}
+.step::before{counter-increment:s;content:counter(s);display:grid;place-items:center;
+  width:46px;height:46px;margin:0 auto 12px;border-radius:50%;font-weight:900;font-size:20px;
+  background:var(--gold);color:#fff}
+.step p{color:var(--muted)}
+.final{background:linear-gradient(135deg,var(--petrol),var(--petrol2));border-radius:32px;
+  color:#fff;text-align:center;padding:52px 24px;box-shadow:var(--shadow)}
+.final h2{color:#fff}.final p{color:#d7e8e6;max-width:560px;margin:10px auto 26px}
+footer{border-top:1px solid var(--line);padding:28px 0 40px;color:var(--muted);
+  text-align:center;font-size:14px}
+.toast{position:fixed;bottom:24px;inset-inline:0;margin:0 auto;width:max-content;max-width:92vw;
+  background:var(--petrol);color:#fff;font-weight:800;padding:14px 24px;border-radius:16px;
+  box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .25s}
+.toast.on{opacity:1}
+@media (max-width:640px){.bar nav a{display:none}.hero{padding-top:44px}}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+  <span class="logo">
+    <svg width="38" height="38" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 14c-5-4-12-6-20-5v38c8-1 15 1 20 5 5-4 12-6 20-5V9c-8-1-15 1-20 5z" fill="#0b4a4e"/><path d="M32 14v38" stroke="#f7f1e3" stroke-width="3"/><path d="M40 24c3 3 3 9 0 12M46 20c5 5 5 15 0 20" stroke="#e0a11c" stroke-width="3.4" fill="none" stroke-linecap="round"/></svg>
+    رُتِّل</span>
+  <nav>
+    <a href="#features">المزايا</a><a href="#shots">لقطات</a><a href="#how">كيف يعمل؟</a>
+    <button class="theme-btn" id="themeBtn" type="button">الوضع الليلي</button>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <div class="hero">
+    <svg class="mark" viewBox="0 0 64 64" role="img" aria-label="شعار رُتِّل: كتاب مفتوح وموجات صوت">
+      <path d="M32 14c-5-4-12-6-20-5v38c8-1 15 1 20 5 5-4 12-6 20-5V9c-8-1-15 1-20 5z" fill="#0b4a4e"/>
+      <path d="M32 14v38" stroke="#f7f1e3" stroke-width="3"/>
+      <path d="M17 19c4-.4 8 .2 11 2M17 27c4-.4 8 .2 11 2M17 35c4-.4 8 .2 11 2" stroke="#f5c86b" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+      <path d="M40 24c3 3 3 9 0 12M46 20c5 5 5 15 0 20" stroke="#e86a17" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+      <path d="M52 8l1.6 3.6L57 13l-3.4 1.4L52 18l-1.6-3.6L47 13l3.4-1.4z" fill="#e0a11c"/>
+    </svg>
+    <h1>رُتِّل</h1>
+    <div class="tagline">مراجعة القرآن بطريقة ممتعة</div>
+    <p class="lead">منصة حفظ ومراجعة بإشراف معلمك: وردك اليومي واضح، تسميعك مباشر،
+      أخطاؤك تُسجَّل على الكلمة نفسها، وتقدمك تراه لحظة بلحظة.</p>
+    <div class="cta">
+      <a class="btn btn-main" id="apkBtn" href="#" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/></svg>
+        تنزيل تطبيق أندرويد</a>
+      <a class="btn btn-web" href="index.html">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.7 2.6 4 5.7 4 9s-1.3 6.4-4 9c-2.7-2.6-4-5.7-4-9s1.3-6.4 4-9z"/></svg>
+        نسخة الويب للمعلم</a>
+    </div>
+    <p class="note">الدخول بدعوة من معلمك أو حلقتك — حسابك نفسه يعمل في التطبيق والويب.</p>
+  </div>
+
+  <section id="features">
+    <h2>كل ما تحتاجه حلقتك في مكان واحد</h2>
+    <p class="sub">ثلاث خطط لكل طالب: مراجعة أساسية، وحفظ جديد، ومراجعة بعيدة — والمعلم وحده يعتمد الإتقان ويفتح الورد التالي.</p>
+    <div class="grid">
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5z"/><path d="M4 19.5A2.5 2.5 0 006.5 22H20v-5"/></svg></div>
+        <h3>مصحف كلمة كلمة</h3><p>صفحات المصحف كاملة بخط حفص العثماني، والمعلم يضغط الكلمة نفسها لتسجيل الخطأ — فيصلك موضعه بدقة.</p></article>
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2a3 3 0 013 3v6a3 3 0 01-6 0V5a3 3 0 013-3z"/><path d="M19 10v1a7 7 0 01-14 0v-1M12 18v4"/></svg></div>
+        <h3>جلسة تسميع مباشرة</h3><p>مكالمة صوتية داخل التطبيق بين الطالب والمعلم، مع علامات الأخطاء والدرجة أثناء الجلسة نفسها.</p></article>
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><path d="M3 3l18 18"/></svg></div>
+        <h3>مصحف فارغ للتسميع</h3><p>مواضع الكلمات محفوظة والنص مخفي، فيسمّع الطالب من حفظه والمعلم يتابع ويعلّم دون أن يرى الطالب النص.</p></article>
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5M16 5.2a3.5 3.5 0 010 5.9M17.8 15.4c2 .7 3.3 2.2 3.7 4.6"/></svg></div>
+        <h3>رفيقي</h3><p>رفيق مراجعة من زملائك: تسمعان لبعضكما، وتُعتمد النتيجة وتظهر في سجلّك وتقارير معلمك.</p></article>
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 11-2.6-6.4M21 4v5h-5"/></svg></div>
+        <h3>مراجعة ذاتية ذكية</h3><p>إخفاء الآيات لاختبار نفسك، وتدريب على أخطائك السابقة، وخريطة رحلة للأجزاء الثلاثين.</p></article>
+      <article class="feat"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg></div>
+        <h3>درجات وتقارير</h3><p>درجة تلقائية من أخطاء الجلسة، وتحليل أنماط الأخطاء، وتقارير جاهزة للمشاركة للطالب والمعلم.</p></article>
+    </div>
+  </section>
+
+  <section id="shots">
+    <h2>من داخل التطبيق</h2>
+    <p class="sub">لقطات حقيقية من رُتِّل.</p>
+    <div class="shots">
+      <figure><div class="phone"><img src="shots/home.jpg" alt="الشاشة الرئيسية للطالب في رُتِّل" loading="lazy"></div><figcaption>رئيسية الطالب وورده</figcaption></figure>
+      <figure><div class="phone"><img src="shots/teacher.jpg" alt="لوحة المعلم في رُتِّل" loading="lazy"></div><figcaption>لوحة المعلم</figcaption></figure>
+      <figure><div class="phone"><img src="shots/session.jpg" alt="جلسة تسميع المعلم في رُتِّل" loading="lazy"></div><figcaption>جلسة التسميع</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>كيف تبدأ؟</h2>
+    <p class="sub">ثلاث خطوات فقط.</p>
+    <div class="steps">
+      <div class="step"><h3>استلم دعوتك</h3><p>معلمك أو مشرف حلقتك يرسل لك رمز دعوة، فتنشئ حسابك به.</p></div>
+      <div class="step"><h3>افتح وردك</h3><p>خططك الثلاث جاهزة: راجع، واحفظ، وثبّت البعيد — كل يوم ورد واضح.</p></div>
+      <div class="step"><h3>سمّع واعتمد</h3><p>اطلب التسميع، والمعلم يعتمد إتقانك أو يطلب الإعادة ويفتح وردك التالي.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="final">
+      <h2>ابدأ مراجعتك اليوم</h2>
+      <p>نزّل التطبيق على أندرويد، أو افتح نسخة الويب من متصفحك — حساب واحد وبيانات واحدة في كل مكان.</p>
+      <div class="cta">
+        <a class="btn btn-main" id="apkBtn2" href="#" rel="noopener">تنزيل التطبيق</a>
+        <a class="btn btn-web" href="index.html" style="background:#fff;color:var(--petrol)">فتح نسخة الويب</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap">
+  رُتِّل — مراجعة القرآن بطريقة ممتعة<br>
+  خط المصحف: KFGQPC HAFS Uthmanic Script من مجمع الملك فهد لطباعة المصحف الشريف،
+  وبيانات الصفحات quran-qcf4 بترخيص MIT — نصوص التراخيص في مجلد licenses/ المرافق.
+</div></footer>
+
+<div class="toast" id="toast" role="status"></div>
+<script>
+"use strict";
+/* موضع رابط تنزيل APK: يُستبدل عند النشر برابط الإصدار العام الحالي
+   (app_releases.apk_url — ملف في حاوية releases العامة في Supabase Storage).
+   لا يوجد رابط حرفي موثق في المستودع حتى 2026-12-18، فلا يُخترع رابط. */
+var APK_DOWNLOAD_URL = "REPLACE_AT_PUBLISH_WITH_CURRENT_APK_URL";
+function toast(msg){
+  var t=document.getElementById("toast");
+  t.textContent=msg; t.classList.add("on");
+  setTimeout(function(){t.classList.remove("on");},3200);
+}
+["apkBtn","apkBtn2"].forEach(function(id){
+  var a=document.getElementById(id);
+  if(APK_DOWNLOAD_URL.indexOf("REPLACE_")!==0){ a.href=APK_DOWNLOAD_URL; }
+  else a.addEventListener("click",function(e){
+    e.preventDefault();
+    toast("رابط تنزيل التطبيق يُفعَّل عند النشر — جرّب نسخة الويب الآن");
+  });
+});
+var themeBtn=document.getElementById("themeBtn");
+function syncThemeLabel(){
+  var dark=document.documentElement.getAttribute("data-theme")==="dark" ||
+    (!document.documentElement.getAttribute("data-theme") &&
+     window.matchMedia("(prefers-color-scheme: dark)").matches);
+  themeBtn.textContent=dark?"الوضع النهاري":"الوضع الليلي";
+}
+themeBtn.addEventListener("click",function(){
+  var dark=document.documentElement.getAttribute("data-theme")==="dark" ||
+    (!document.documentElement.getAttribute("data-theme") &&
+     window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.setAttribute("data-theme",dark?"light":"dark");
+  syncThemeLabel();
+});
+syncThemeLabel();
+</script>
+</body>
+</html>

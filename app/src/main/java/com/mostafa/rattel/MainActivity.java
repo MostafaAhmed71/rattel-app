@@ -2,6 +2,7 @@ package com.mostafa.rattel;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -11,12 +12,14 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.provider.Settings;
 import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -281,6 +284,119 @@ public class MainActivity extends Activity {
         }
     }
 
+    /* ===== تذكير ورد اليوم المجدول (AlarmManager دون مكتبات) =====
+       تنبيه دقيق إن منح المستخدم إذنه (أندرويد ١٢+)، وإلا تنبيه غير دقيق
+       قد يؤخره النظام دقائق خاصة مع توفير البطارية. يُحفظ الموعد في
+       SharedPreferences ويُعاد جدولته بعد إعادة تشغيل الجهاز. */
+    private static final String REMINDER_PREFS = "rattel_reminder";
+    private static final int REMINDER_REQUEST_CODE = 7401;
+    private static final int REMINDER_NOTIFICATION_ID = 7402;
+
+    private static PendingIntent reminderPendingIntent(Context ctx, String title, String body) {
+        Intent intent = new Intent(ctx, ReminderReceiver.class);
+        intent.setAction("com.mostafa.rattel.WARD_REMINDER");
+        intent.putExtra("title", title == null ? "" : title);
+        intent.putExtra("body", body == null ? "" : body);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+        return PendingIntent.getBroadcast(ctx, REMINDER_REQUEST_CODE, intent, flags);
+    }
+
+    private static boolean canExactAlarm(Context ctx) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        return am != null && am.canScheduleExactAlarms();
+    }
+
+    /* يعيد "exact" أو "inexact" أو "" عند الفشل حتى تعرض الواجهة الحد بصدق */
+    private static String scheduleReminderAlarm(Context ctx, long triggerAtMillis,
+                                                String title, String body) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null || triggerAtMillis <= System.currentTimeMillis()) return "";
+        PendingIntent pending = reminderPendingIntent(ctx, title, body);
+        try {
+            if (canExactAlarm(ctx)) {
+                am.setExactAndAllowWhileIdle(
+                        AlarmManager.RTC_WAKEUP, triggerAtMillis, pending);
+                return "exact";
+            }
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pending);
+            return "inexact";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public static class ReminderReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String title = intent.getStringExtra("title");
+            String body = intent.getStringExtra("body");
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationManager nm = (NotificationManager)
+                        context.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.getNotificationChannel(NOTIFICATION_CHANNEL_ID) == null) {
+                    NotificationChannel channel = new NotificationChannel(
+                            NOTIFICATION_CHANNEL_ID, "إشعارات رُتِّل",
+                            NotificationManager.IMPORTANCE_HIGH);
+                    channel.setDescription("طلبات التسميع واعتماد الأوراد والمكافآت");
+                    channel.enableVibration(true);
+                    nm.createNotificationChannel(channel);
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 33
+                    && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                            != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            Intent open = new Intent(context, MainActivity.class);
+            open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            open.putExtra("rattel_notif_type", "ward_reminder");
+            open.putExtra("rattel_notif_title", title == null ? "" : title);
+            open.putExtra("rattel_notif_body", body == null ? "" : body);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent pending = PendingIntent.getActivity(
+                    context, REMINDER_NOTIFICATION_ID, open, flags);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(context, NOTIFICATION_CHANNEL_ID)
+                    : new Notification.Builder(context);
+            Notification notification = builder
+                    .setSmallIcon(android.R.drawable.stat_notify_chat)
+                    .setContentTitle(title == null || title.isEmpty() ? "رُتِّل" : title)
+                    .setContentText(body == null ? "" : body)
+                    .setStyle(new Notification.BigTextStyle()
+                            .bigText(body == null ? "" : body))
+                    .setContentIntent(pending)
+                    .setAutoCancel(true)
+                    .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_VIBRATE)
+                    .build();
+            NotificationManager nm = (NotificationManager)
+                    context.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                try { nm.notify(REMINDER_NOTIFICATION_ID, notification); }
+                catch (Exception ignored) {}
+            }
+            /* موعد واحد فقط؛ الواجهة تعيد الجدولة عند فتح التطبيق وجلب البيانات */
+            context.getSharedPreferences(REMINDER_PREFS, Context.MODE_PRIVATE)
+                    .edit().remove("trigger_at").apply();
+        }
+    }
+
+    public static class BootReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) return;
+            SharedPreferences prefs =
+                    context.getSharedPreferences(REMINDER_PREFS, Context.MODE_PRIVATE);
+            long triggerAt = prefs.getLong("trigger_at", 0);
+            if (triggerAt > System.currentTimeMillis()) {
+                scheduleReminderAlarm(context, triggerAt,
+                        prefs.getString("title", ""), prefs.getString("body", ""));
+            }
+        }
+    }
+
     public class AndroidBridge {
         @JavascriptInterface
         public boolean hasMicPermission() {
@@ -367,6 +483,46 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        @JavascriptInterface
+        public String scheduleWardReminder(long triggerAtMillis, String title, String body) {
+            String mode = scheduleReminderAlarm(
+                    MainActivity.this, triggerAtMillis, title, body);
+            if (!mode.isEmpty()) {
+                getSharedPreferences(REMINDER_PREFS, Context.MODE_PRIVATE).edit()
+                        .putLong("trigger_at", triggerAtMillis)
+                        .putString("title", title == null ? "" : title)
+                        .putString("body", body == null ? "" : body)
+                        .apply();
+            }
+            return mode;
+        }
+
+        @JavascriptInterface
+        public void cancelWardReminder() {
+            AlarmManager am = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.cancel(reminderPendingIntent(MainActivity.this, "", ""));
+            getSharedPreferences(REMINDER_PREFS, Context.MODE_PRIVATE)
+                    .edit().clear().apply();
+        }
+
+        @JavascriptInterface
+        public boolean canScheduleExactAlarms() {
+            return canExactAlarm(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void openExactAlarmSettings() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT < 31) return;
+                try {
+                    Intent intent = new Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception ignored) {}
+            });
         }
 
         @JavascriptInterface
