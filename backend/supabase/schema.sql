@@ -714,3 +714,6 @@ CREATE POLICY releases_admin_update ON storage.objects FOR UPDATE TO authenticat
 DROP POLICY IF EXISTS releases_admin_delete ON storage.objects;
 CREATE POLICY releases_admin_delete ON storage.objects FOR DELETE TO authenticated
     USING (bucket_id = 'releases' AND public.is_admin());
+
+-- إصلاح: دعوة طالب من المدير دون معلم محدد مسموحة (يُسند المعلم لاحقًا)
+ALTER TABLE public.invites DROP CONSTRAINT IF EXISTS invites_check;
