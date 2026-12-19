@@ -1897,6 +1897,58 @@ body.dark #liveCallBar.lc{background:rgba(16,44,46,.8);border-color:rgba(255,255
 body.dark .lc-who b,body.dark .lc-brand,body.dark .lc-timer{color:#eef3ec}
 body.dark .lc-timer,body.dark .lc-btn:not(.end){background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12);color:#eef3ec}
 body.dark .ss-pagehead{background:#173037;border-color:#24434a}
+
+/* ===== شاشة نتيجة التسميع ===== */
+.rs-top{display:flex;align-items:center;justify-content:space-between;padding-top:4px}
+.rs-x{width:36px;height:36px;border-radius:50%;background:var(--soft);border:1px solid var(--line);color:var(--muted);display:grid;place-items:center}
+.rs-x svg{width:18px;height:18px}
+.rs-title{font-size:26px;font-weight:700;color:var(--petrol);margin:6px 0 0}
+.rs-sub{margin:2px 0 0;color:var(--muted);font-size:14px}
+.rs-card{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow);
+  padding:22px 16px 16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.rs-ring svg{width:196px!important;height:196px!important;max-width:none!important;flex:none}
+.rs-ring .gnum{gap:0}
+.rs-ring .gnum b{font-size:40px;font-weight:700;color:var(--petrol);line-height:1.6;display:block}
+.rs-ring .gnum span{font-size:15px;font-weight:600;color:#9A7B12;margin-top:0;line-height:1.4}
+.rs-card.repeat .rs-ring .gnum span{color:var(--orange-ink)}
+.rs-status{display:inline-flex;align-items:center;gap:7px;background:var(--ok-bg);color:var(--petrol2);border-radius:99px;padding:7px 14px;font-size:13.5px;font-weight:600}
+.rs-status svg{width:16px;height:16px}
+.rs-card.repeat .rs-status{background:var(--due-bg);color:var(--orange-ink)}
+.rs-formula{margin:0;font-size:12px;color:var(--faint);text-align:center}
+.rs-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.rs-tile{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 12px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+.rs-tile svg{width:22px;height:22px;color:var(--petrol);margin-bottom:6px}
+.rs-tile small{font-size:12.5px;color:var(--muted)}
+.rs-tile b{font-size:20px;font-weight:700;color:var(--petrol);font-variant-numeric:tabular-nums}
+.rs-open{display:flex;align-items:center;gap:6px;font-size:17px!important}
+.rs-open i{width:8px;height:8px;border-radius:50%;background:#22A06B;box-shadow:0 0 0 3px rgba(34,160,107,.15);flex:none}
+.rs-open.done{font-size:14px!important}
+.rs-open.again i{background:var(--orange);box-shadow:0 0 0 3px rgba(254,122,8,.15)}
+.rs-box{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 16px 6px;box-shadow:var(--shadow)}
+.rs-h{display:flex;align-items:center;gap:8px;font-size:16px;font-weight:700;color:var(--petrol);margin:0 0 6px}
+.rs-h svg{width:20px;height:20px}
+.rs-none{margin:0 0 8px;font-size:13px;color:var(--muted)}
+.rs-bar{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.rs-bar:first-of-type{border-top:0}
+.rs-chip{flex:none;min-width:62px;text-align:center;font-size:13px;font-weight:600;border-radius:99px;padding:4px 10px;
+  color:var(--c);background:color-mix(in srgb,var(--c) 14%,#fff)}
+.rs-track{flex:1;height:8px;border-radius:99px;background:#F1EADB;overflow:hidden}
+.rs-track i{display:block;height:100%;border-radius:99px;transition:width .9s var(--ease)}
+.rs-bar b{width:18px;text-align:center;font-weight:700;color:var(--petrol)}
+.rs-err{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.rs-err:first-of-type{border-top:0}
+.rs-err-t{min-width:0}
+.rs-err-t b{display:block;font-family:var(--quran-font,inherit);font-size:17px;color:var(--ink)}
+.rs-err-t small{font-size:12px;color:var(--muted)}
+.rs-foot{display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:4px}
+.rs-next{margin:0;font-size:13px;color:var(--muted);text-align:center}
+.rs-cta{width:100%;background:var(--petrol2);color:#fff;border-radius:99px;padding:16px;font-size:17px;font-weight:700;
+  box-shadow:0 12px 24px rgba(5,94,91,.25),inset 0 1px 0 rgba(255,255,255,.2)}
+.rs-cta:active{transform:scale(.98)}
+.rs-link{background:none;color:var(--petrol2);font-size:14.5px;font-weight:600;padding:6px}
+body.dark .rs-card,body.dark .rs-tile,body.dark .rs-box{background:#173037;border-color:#24434a}
+body.dark .rs-title,body.dark .rs-ring .gnum b,body.dark .rs-tile b,body.dark .rs-h,body.dark .rs-bar b{color:#eef3ec}
+body.dark .rs-track{background:#24434a}
 </style>
 </head>
 <body>
@@ -6517,7 +6569,15 @@ async function loadSurahs(){
 window.retrySurahs=function(){surahListError="";loadSurahs();renderReal("mushaf");};
 function surahNameOf(n){
   var s=(surahList||[]).filter(function(x){return x.number===n;})[0];
-  return s?cleanSurahName(s.name):("السورة "+ar(n));
+  if(s)return cleanSurahName(s.name);
+  /* قبل تحميل قائمة السور: الاسم من بيانات صفحات المصحف الموثقة المحملة */
+  var found="";
+  Object.keys(pageDataCache||{}).some(function(k){
+    return ((pageDataCache[k]&&pageDataCache[k].surahs)||[]).some(function(x){
+      if(+x.id===+n&&x.name_arabic){found=cleanSurahName(x.name_arabic);return true;}
+    });
+  });
+  return found||("السورة "+ar(n));
 }
 
 /* ===== نسخة النشر: مصحف/جلسة/صوتي/مكافآت/تقارير/إدارة/إعدادات ===== */
@@ -8656,59 +8716,87 @@ function confettiHtml(){
   return out+'</div>';
 }
 
+function rsRingHtml(g,approve){
+  var size=196,r=82,c=2*Math.PI*r,off=c*(1-(g.score||0)/100);
+  return '<div class="grade-ring rs-ring" style="width:'+size+'px;height:'+size+'px">'+
+    '<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'"><defs>'+
+    '<linearGradient id="rsGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="'+(approve?"#C9A227":"#FE7A08")+'"/>'+
+    '<stop offset="1" stop-color="#055E5B"/></linearGradient></defs>'+
+    '<circle cx="98" cy="98" r="94" fill="none" stroke="#EFE7D6" stroke-width="1.5"/>'+
+    '<circle cx="98" cy="98" r="'+r+'" fill="none" stroke="#F1EADB" stroke-width="12"/>'+
+    '<circle class="ringprog" cx="98" cy="98" r="'+r+'" fill="none" stroke="url(#rsGrad)" stroke-width="12" stroke-linecap="round" '+
+    'stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'" data-off="'+off+'"/></svg>'+
+    '<div class="gnum"><b>'+ar(g.score||0)+'٪</b><span>'+esc(g.label||"")+'</span></div></div>';
+}
 function resultCardHtml(res,forTeacher){
   var g=res.grade||{score:0,label:"",words:0,ayahs:0,errors:0,byCat:{}};
-  var cats=Object.keys(ERR_CATS).filter(function(c){return g.byCat&&g.byCat[c];});
-  var maxCat=cats.reduce(function(m,c){return Math.max(m,g.byCat[c]);},1);
-  var catBars=cats.length?'<div class="sheet"><h3 class="sheet-h">الأخطاء بأنواعها</h3><div class="cat-bars">'+
-    cats.map(function(c){return '<div class="cb"><span class="lab">'+ERR_CATS[c]+'</span>'+
-      '<span class="track"><span class="fill" style="width:'+Math.round(g.byCat[c]/maxCat*100)+'%"></span></span>'+
-      '<b>'+ar(g.byCat[c])+'</b></div>';}).join("")+'</div></div>'
-    :'<div class="sheet sheet-center">'+lucide("sparkles")+' دون أي خطأ، ما شاء الله</div>';
+  var by=g.byCat||{};
+  var CAT_CLR={forgetting:"#C9A227",hesitation:"#FE7A08",substitution:"#4E8F89",mutashabihat:"#A89F8E",tajweed:"#055E5B",other:"#C8BFAE"};
+  var cats=["forgetting","hesitation","substitution","mutashabihat"].concat(
+    ["tajweed","other"].filter(function(c){return by[c];}));
+  var maxCat=cats.reduce(function(m,c){return Math.max(m,by[c]||0);},0)||1;
+  var bars='<div class="rs-box"><h3 class="rs-h">'+hmIcon("calchart")+'تحليل الأخطاء</h3>'+
+    (g.errors?'':'<p class="rs-none">لم يُسجَّل أي خطأ في هذا الورد.</p>')+
+    cats.map(function(c){var n=by[c]||0;
+      return '<div class="rs-bar"><span class="rs-chip" style="--c:'+CAT_CLR[c]+'">'+ERR_CATS[c]+'</span>'+
+        '<span class="rs-track"><i style="width:'+(n?Math.max(8,Math.round(n/maxCat*100)):0)+'%;background:'+CAT_CLR[c]+'"></i></span>'+
+        '<b>'+ar(n)+'</b></div>';}).join("")+'</div>';
   var errItems=(res.errors||[]).map(function(e){
-    return '<div class="queue-row"><span class="pinfo"><b>'+esc(e.word_text||"كلمة")+' · '+esc(ERR_CATS[e.category]||e.category)+'</b>'+
-      '<small>'+esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+
+    return '<div class="rs-err"><span class="rs-chip" style="--c:'+(CAT_CLR[e.category]||"#A89F8E")+'">'+esc(ERR_CATS[e.category]||e.category)+'</span>'+
+      '<span class="rs-err-t"><b>'+esc(e.word_text||"كلمة")+'</b><small>'+esc(surahNameOf(e.surah||0))+' · آية '+ar(e.ayah||0)+' · صفحة '+ar(e.page)+
       (e.note?' · '+esc(e.note):'')+'</small></span></div>';
   }).join("");
   var next=res.nextWard;
-  var nextHtml=res.approve?(next?
-    '<div class="petrol-bar"><div class="pb-row"><b>'+lucide("bookOpen")+' الورد التالي فُتح لك</b></div>'+
-    '<p class="pb-sub">'+esc(liveWardLabel(next))+'</p>'+
-    (forTeacher?'':'<button class="btn hero-main" onclick="realGo(\'home\')">انتقل لوردك التالي '+lucide("arrowLeft")+'</button>')+'</div>'
-    :'<div class="petrol-bar"><div class="pb-row"><b>أتممت آخر ورد في هذه الخطة</b></div>'+
-      '<p class="pb-sub">بارك الله فيك، راجع خططك من الرئيسية.</p></div>')
-    :'<div class="sheet"><h3 class="sheet-h">'+lucide("rotateCcw")+' راجع هذه الأخطاء ثم سمّع من جديد</h3>'+
-      (errItems?'<div class="sheet-list sheet-inset">'+errItems+'</div>':'')+
-      (forTeacher?'':'<button class="btn hero-main" onclick="openSelfReview(\''+res.wardId+'\')">راجع ذاتيًا بالمصحف الفارغ</button>')+'</div>';
-  return '<div class="result-top'+(res.approve?"":" repeat")+'">'+(res.approve?confettiHtml():"")+
-    '<div class="result-kicker">'+lucide(res.approve?"trophy":"rotateCcw")+
-    (res.approve?" نتيجة التسميع":" نتيجة التسميع")+'</div>'+
-    '<h1 class="result-title">'+(res.approve?"أتقنت <span>وردك</span>":"يحتاج الورد <span>إعادة</span>")+'</h1>'+
-    '<p class="page-sub">'+(res.selfMode
-      ?(res.approve?"اعتمدتَ إتقانك بنفسك وفُتح لك الورد التالي.":"قررتَ إعادة هذا الورد بعد مراجعة الأخطاء أسفل.")
-      :(res.approve?"اعتمد معلمك إتقانك وفُتح لك الورد التالي.":"طلب معلمك إعادة هذا الورد بعد مراجعة الأخطاء أسفل."))+'</p>'+
-    gradeRingHtml(g)+
-    '<p class="grade-note">الدرجة = الكلمات الصحيحة من كلمات الورد'+(g.words?' ('+ar(g.words-g.errorWords)+' من '+ar(g.words)+')':'')+'</p></div>'+
-    '<div class="big-stats">'+
-    '<div><b>'+ar(g.ayahs)+'</b><small>آية</small></div>'+
-    '<div><b>'+ar(g.words)+'</b><small>كلمة</small></div>'+
-    '<div><b>'+ar(g.errors)+'</b><small>خطأ</small></div></div>'+
-    catBars+nextHtml;
+  var status=res.approve
+    ?(res.selfMode?"اعتمدتَ إتقان الورد بنفسك":forTeacher?"اعتمدتَ إتقان الورد":"اعتمد معلمك إتقان الورد")
+    :(res.selfMode?"قررتَ إعادة هذا الورد":forTeacher?"طلبتَ إعادة الورد":"طلب معلمك إعادة الورد");
+  var thirdTile=res.duration
+    ?'<div class="rs-tile">'+hmIcon("clock")+'<small>المدة</small><b dir="ltr">'+fmtDuration(res.duration)+'</b></div>'
+    :'<div class="rs-tile">'+hmIcon("book")+'<small>الآيات</small><b>'+ar(g.ayahs||0)+'</b></div>';
+  var nextTile=res.approve
+    ?'<div class="rs-tile">'+hmIcon("inbox")+'<small>الورد التالي</small><b class="rs-open'+(next?"":" done")+'"><i></i>'+(next?"مفتوح":"مكتملة")+'</b></div>'
+    :'<div class="rs-tile">'+hmIcon("repeat")+'<small>الورد</small><b class="rs-open again"><i></i>إعادة</b></div>';
+  var foot="";
+  if(!forTeacher){
+    if(res.approve&&next)
+      foot='<p class="rs-next">التالي: '+esc(liveWardLabel(next))+'</p>'+
+        '<button class="rs-cta" onclick="realGo(\'home\')">انتقل لوردك التالي</button>';
+    else if(res.approve)
+      foot='<p class="rs-next">بارك الله فيك، أتممت آخر ورد في هذه الخطة.</p>'+
+        '<button class="rs-cta" onclick="realGo(\'home\')">العودة للرئيسية</button>';
+    else
+      foot='<button class="rs-cta" onclick="openSelfReview(\''+res.wardId+'\')">راجع ذاتيًا بالمصحف الفارغ</button>';
+    if(errItems)foot+='<button class="rs-link" onclick="var e=document.getElementById(\'rsErrors\');if(e)e.scrollIntoView({behavior:\'smooth\',block:\'start\'})">مراجعة الأخطاء المسجلة</button>';
+  }
+  return '<div class="rs-card'+(res.approve?"":" repeat")+'">'+(res.approve&&!forTeacher?confettiHtml():"")+
+      rsRingHtml(g,res.approve)+
+      '<span class="rs-status">'+hmIcon(res.approve?"check":"repeat")+status+'</span>'+
+      '<p class="rs-formula">الدرجة = الكلمات الصحيحة من كلمات الورد'+(g.words?' ('+ar(g.words-(g.errorWords||0))+' من '+ar(g.words)+')':'')+'</p></div>'+
+    '<div class="rs-tiles">'+
+      '<div class="rs-tile">'+hmIcon("flag")+'<small>الأخطاء</small><b>'+ar(g.errors||0)+'</b></div>'+
+      thirdTile+nextTile+'</div>'+
+    bars+
+    (errItems?'<div class="rs-box" id="rsErrors"><h3 class="rs-h">'+hmIcon("file")+'الأخطاء المسجلة</h3>'+errItems+'</div>':'')+
+    (foot?'<div class="rs-foot">'+foot+'</div>':'');
 }
 var resultState=null;
 function resultPage(){
   if(!resultState)return header("النتيجة","")+emptyBox("لا نتيجة حديثة بعد.",
     '<button class="btn" onclick="realGo(\'home\')">عودة للرئيسية</button>');
-  return header("نتيجة التسميع",liveWardLabel(wardById(resultState.wardId)||{plan_id:"",seq:"",page_from:"",page_to:""}))+
-    resultCardHtml(resultState,false)+
-    '<button class="btn ghost" onclick="realGo(\'home\')">عودة للرئيسية</button>';
+  var rw=wardById(resultState.wardId);
+  return '<div class="rs-top"><span class="lc-brand"><img src="zadi-logo.png" alt="">رفيق</span>'+
+      '<button class="rs-x" onclick="realGo(\'home\')" aria-label="إغلاق"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>'+
+    '<h1 class="rs-title">نتيجة التسميع</h1>'+
+    '<p class="rs-sub">'+(rw?esc(liveWardLabel(rw)):"")+'</p>'+
+    resultCardHtml(resultState,false);
 }
 /* وصول قرار المعلم للطالب: انتقال فوري لشاشة النتيجة دون إغلاق وفتح */
 function showStudentResult(data){
   if(!data||!data.wardId)return;
   resultState={wardId:data.wardId,approve:!!data.approve,grade:data.grade,
     decisionStatus:data.approve?"approved":"needs_repeat",
-    errors:data.errors||wardErrors(data.wardId),nextWard:null};
+    errors:data.errors||wardErrors(data.wardId),nextWard:null,
+    duration:(liveCall&&liveCall.wardId===data.wardId&&liveCall.connectedAt)?liveCallElapsed():0};
   if(liveCall&&liveCall.wardId===data.wardId){cleanupLiveCall();renderLiveCallBar();}
   buzz(data.approve?[60,60,120]:[90,50,90]);
   renderReal("result",false,true);
@@ -9656,6 +9744,7 @@ window.__rattelLiveTest={start:startLiveEngine,end:function(){endLiveCall(true);
 /* خطاف تشخيص/اختبار UX دون قاعدة بيانات */
 window.__rattelUxTest={
   loadPage:function(n){return loadPageData(n);},
+  resultPatch:function(o){if(resultState){Object.assign(resultState,o);renderReal("result",true);}},
   teacher:function(wardId,pages){
     profile={id:"teacher-test",name:"معلم",role:"teacher"}; realMode=true;
     cache.wards=[{id:wardId,student_id:"student-test",plan_id:"plan-test",seq:1,
