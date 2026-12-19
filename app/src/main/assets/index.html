@@ -1677,6 +1677,26 @@ body.dark .jn-n{background:#1d3a40;color:#9fe3d8}
 body.dark .jf-card{background:#173037;border-color:#24434a}
 body.dark .jf-in input,body.dark .jf-in select,body.dark .jf-f textarea{background:#10262b;border-color:#24434a;color:#eef3ec}
 body.dark .jf-f>span,body.dark .jf-steplab,body.dark .jf-back,body.dark .jf-cancel,body.dark #splash .jf-bar h2{color:#eef3ec}
+
+/* ===== المزيد ===== */
+#zadiPage .mr-sub{text-align:center;color:var(--muted);font-size:14px;margin:-10px 0 18px}
+.mr-group{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow);padding:0 16px;margin-bottom:14px}
+.mr-row{width:100%;display:flex;align-items:center;gap:13px;background:none;padding:13px 0;border-bottom:1px solid var(--line);text-align:start;color:var(--petrol)}
+.mr-row:last-child{border-bottom:0}
+.mr-row:active{opacity:.7}
+.mr-ic{width:42px;height:42px;border-radius:50%;background:var(--ok-bg);display:grid;place-items:center;flex:none;color:var(--petrol2)}
+.mr-ic svg{width:21px;height:21px}
+.mr-row b{font-size:16px;font-weight:700}
+.mr-badge{font-style:normal;background:#F6EBC8;color:#8A6D12;font-size:12px;font-weight:600;border-radius:99px;padding:3px 10px}
+.mr-chev{margin-inline-start:auto;color:#B7AE98;display:flex}
+.mr-chev svg{width:20px;height:20px}
+.mr-login{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:4px;background:none;border:1.5px solid var(--line);border-radius:99px;padding:13px;color:var(--petrol);font-weight:700;font-size:15px}
+.mr-login svg{width:20px;height:20px}
+#zadiPage .mr-ver{text-align:center;color:var(--faint);font-size:13px;margin:16px 0 0}
+body.dark .mr-group{background:#173037;border-color:#24434a}
+body.dark .mr-row{color:#eef3ec;border-color:#24434a}
+body.dark .mr-ic{background:#1d3a40;color:#9fe3d8}
+body.dark .mr-login{color:#eef3ec;border-color:#24434a}
 </style>
 </head>
 <body>
@@ -10385,6 +10405,11 @@ var HM_IC={
  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/>',
  compass:'<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
  beads:'<circle cx="12" cy="4.5" r="1.6"/><circle cx="17.3" cy="6.7" r="1.6"/><circle cx="19.5" cy="12" r="1.6"/><circle cx="17.3" cy="17.3" r="1.6"/><circle cx="6.7" cy="17.3" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="6.7" cy="6.7" r="1.6"/><path d="M12 19v3"/>',
+ chev:'<path d="m15 18-6-6 6-6"/>',
+ smile:'<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
+ calchart:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 18v-3"/><path d="M12 18v-5"/><path d="M16 18v-2"/>',
+ gear:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+ file:'<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
  menu:'<line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/>',
  heart:'<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/><path d="M12 5 9.04 7.96a2.17 2.17 0 0 0 0 3.08c.82.82 2.13.85 3 .07l2.07-1.9a2.82 2.82 0 0 1 3.79 0l2.96 2.66"/><path d="m18 15-2-2"/><path d="m15 18-2-2"/>',
  users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
@@ -11099,19 +11124,18 @@ window.zadiSubmitJoin=async function(){
 
 /* ===== المزيد: ختمة جماعية، أطفال، تقرير، إعدادات ===== */
 function zadiMoreHtml(){
- var tiles=[["tasbih","السبحة","عدّاد ذكر"],["prayer","مواقيت الصلاة","مع عدّاد وتنبيه"],
-  ["qibla","القبلة","اتجاه الكعبة"],["khatma","ختمة جماعية","قسّم الأجزاء مع أهلك وأصدقائك"],
-  ["kids","وضع الأطفال","نجوم ومهام قصيرة وخط كبير"],["report","تقريري الأسبوعي","نشاطك وسلسلة أيامك"],
-  ["settings","الإعدادات","الوضع الليلي والخط والمدينة"]];
- return zadiHeader("المزيد","الخدمات الإضافية وإعدادات التطبيق")+
-  '<div class="card" style="padding:6px 8px;display:flex;flex-direction:column">'+
-  tiles.map(function(t,i){
-   var ic=["target","clock","target","users","check","report","settings"][i]||"book";
-   var icHtml=NAV_ICONS[ic]?navIcon(ic):cardIcon(ic);
-   return '<button class="zadi-row" style="border:0;box-shadow:none;border-bottom:1px solid #F3EDDC;border-radius:0" onclick="zadiGo(\''+t[0]+'\')"><span class="zadi-ic'+(i%2?" orange":"")+'">'+icHtml+'</span><span class="pinfo"><b>'+t[1]+'</b><small>'+t[2]+'</small></span><span class="chev">‹</span></button>';}).join("")+
-  '<button class="zadi-row" style="border:0;box-shadow:none;border-radius:0" onclick="zadiGo(\'about\')"><span class="zadi-ic">'+cardIcon("book")+'</span><span class="pinfo"><b>عن التطبيق والتراخيص</b><small>صدقة جارية · المصادر والتراخيص</small></span><span class="chev">‹</span></button></div>'+
-  zadiJoinCard()+
-  '<button class="btn ghost" onclick="zadiExitGuest()">تسجيل الدخول بحسابي</button>';
+ var row=function(page,icon,title,badge){
+  return '<button class="mr-row" onclick="zadiGo(\''+page+'\')"><span class="mr-ic">'+hmIcon(icon)+'</span><b>'+title+'</b>'+(badge?'<em class="mr-badge">'+badge+'</em>':'')+'<i class="mr-chev">'+hmIcon("chev")+'</i></button>';
+ };
+ return zadiTitleBar("المزيد",'<button aria-label="تنبيهات الصلاة" onclick="zadiGo(\'prayer\')">'+hmIcon("bell")+'</button>')+
+  '<p class="mr-sub">الخدمات الإضافية وإعدادات التطبيق</p>'+
+  '<section class="mr-group">'+
+   row("tasbih","beads","السبحة")+row("prayer","clock","مواقيت الصلاة")+row("qibla","compass","اتجاه القبلة")+
+   row("khatma","users","الختمة الجماعية")+row("kids","smile","وضع الأطفال","جديد")+row("report","calchart","التقرير الأسبوعي")+
+  '</section>'+
+  '<section class="mr-group">'+row("settings","gear","الإعدادات")+row("about","file","عن التطبيق والتراخيص")+'</section>'+
+  '<button class="mr-login" onclick="zadiExitGuest()">'+hmIcon("user")+'تسجيل الدخول بحسابي</button>'+
+  '<p class="mr-ver">رفيق • الإصدار '+ar("3.4.0")+'</p>';
 }
 window.zadiKhatmaCreate=function(){
  var name=(document.getElementById("khatmaName")||{}).value||"ختمتنا";
