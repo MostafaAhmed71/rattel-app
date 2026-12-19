@@ -22,6 +22,6 @@ cd "$OUT/dex" && zip -q "$OUT/unsigned.apk" classes.dex
 if [ ! -f "$HOME/workspace/rattel-app/debug.keystore" ]; then
   "$JAVA_HOME/bin/keytool" -genkeypair -keystore "$HOME/workspace/rattel-app/debug.keystore" -storepass android -keypass android -alias rattel -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Rattel,O=Mostafa,C=SA"
 fi
-"$BT/apksigner" sign --ks "$HOME/workspace/rattel-app/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$HOME/workspace/your_files/rattel.apk" "$OUT/aligned.apk"
-"$BT/apksigner" verify "$HOME/workspace/your_files/rattel.apk" && echo SIGN_OK
-ls -lh "$HOME/workspace/your_files/rattel.apk"
+"$BT/apksigner" sign --ks "$HOME/workspace/rattel-app/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$HOME/workspace/your_files/rafiq.apk" "$OUT/aligned.apk"
+"$BT/apksigner" verify "$HOME/workspace/your_files/rafiq.apk" && echo SIGN_OK
+ls -lh "$HOME/workspace/your_files/rafiq.apk"

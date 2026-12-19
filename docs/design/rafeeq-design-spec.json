@@ -1,0 +1,568 @@
+{
+  "project": {
+    "name_ar": "رفيق",
+    "name_en": "Rafeeq",
+    "version": "1.0.0",
+    "type": "Islamic Quran & Live Recitation Mobile App (Cross-Platform iOS/Android)",
+    "direction": "RTL",
+    "locale": "ar",
+    "pricing_model": "100% Free - Sadaqah Jariyah (No ads, no subscriptions, no paywalls)",
+    "governing_principle": "Everything a user can do alone is available immediately without an account. Only teacher-dependent features (Circles, Live Recitation, Supervised Plans) require an account."
+  },
+  "brand_identity": {
+    "logo": {
+      "type": "symbol_only",
+      "description": "Petrol teal (#055E5B) mihrab arch embracing rising pages of light, an orange (#FE7A08) diamond dot above, and an open book below on ivory background.",
+      "rules": [
+        "Never display app name or tagline beneath the logo",
+        "Use symbol-only in app icon, splash, login, and all headers"
+      ]
+    },
+    "colors": {
+      "primary": "#055E5B",
+      "primary_deep": "#03403E",
+      "accent_orange": "#FE7A08",
+      "background_ivory": "#FFF8EC",
+      "surface_white": "#FFFFFF",
+      "muted_gold": "#C9A227",
+      "border_hairline": "#E8E2D5",
+      "text_primary": "#03403E",
+      "text_secondary": "#526665",
+      "status_error": "#D94336",
+      "status_success": "#0E7A5F"
+    },
+    "typography": {
+      "ui_font_primary": "IBM Plex Sans Arabic",
+      "ui_font_fallback": "Tajawal",
+      "quran_text_font": "KFGQPC HAFS Uthmanic Script (Official Madinah Mushaf)",
+      "numerals": "Eastern Arabic (٠١٢٣٤٥٦٧٨٩) for prayer times, counters, page numbers, and scores",
+      "surah_names_rule": "Display using UI font WITHOUT diacritics (تشكيل) to prevent clipping"
+    },
+    "iconography": {
+      "style": "Lucide (uniform stroke weight, clean thin lines)",
+      "container": "Rounded squares or circles tinted with soft primary color when needed"
+    },
+    "forbidden_rules": [
+      "NO Islamic geometric ornaments or decorative patterns",
+      "NO emojis as icons or decoration",
+      "NO manually written or AI-generated Quranic verses anywhere in code, UI, or onboarding",
+      "NO floating text directly on background; every content block lives inside a proper container/card",
+      "NO fabricated numbers or mock statistics in production",
+      "NO parent (ولي أمر) role",
+      "NO social sharing of verse images or certificates",
+      "Limit orange (#FE7A08) to ONE standout focal element per screen"
+    ]
+  },
+  "roles_and_permissions": {
+    "guest": {
+      "requires_auth": false,
+      "allowed": [
+        "Mushaf Official Reader",
+        "Quran Index",
+        "Tafsir & Audio",
+        "Interactive Mushaf & Self-Test",
+        "Adhkar",
+        "Tasbih",
+        "Prayer Times",
+        "Qibla",
+        "Personal Wird",
+        "Group Khatmah",
+        "Kids Mode",
+        "Weekly Report",
+        "Settings",
+        "About"
+      ],
+      "locked": [
+        "Study Circles",
+        "Live Recitation with Teacher",
+        "Teacher-Supervised Plans"
+      ]
+    },
+    "student": {
+      "requires_auth": true,
+      "allowed": [
+        "All guest features",
+        "My Circle",
+        "Memorization Plans & Daily Wird",
+        "Live Voice Recitation Request",
+        "Recitation Results & Error Analysis",
+        "Teacher Feedback"
+      ]
+    },
+    "teacher": {
+      "requires_auth": true,
+      "onboarding": "Added by Admin ONLY (No self-registration)",
+      "allowed": [
+        "Assigned Students & Circles",
+        "Incoming Join Requests",
+        "Live Recitation Session (Error Marking)",
+        "Approve Mastery / Unlock Next Wird",
+        "Student Reports"
+      ]
+    },
+    "admin": {
+      "requires_auth": true,
+      "allowed": [
+        "Manage Teachers (Add/Suspend)",
+        "Manage Students & Assignments",
+        "Review & Route Join Requests",
+        "Manage Circles",
+        "QR & Link Invitations",
+        "Platform Settings",
+        "Can also act as a Teacher with 'My Students'"
+      ]
+    }
+  },
+  "navigation": {
+    "type": "Floating Bottom Navigation Bar (Glassmorphism)",
+    "tabs": [
+      {
+        "id": "home",
+        "label": "الرئيسية",
+        "route": "/home",
+        "icon": "Home"
+      },
+      {
+        "id": "mushaf",
+        "label": "المصحف",
+        "route": "/mushaf",
+        "icon": "BookOpen"
+      },
+      {
+        "id": "adhkar",
+        "label": "الأذكار",
+        "route": "/adhkar",
+        "icon": "HeartHandshake"
+      },
+      {
+        "id": "circle",
+        "label": "حلقتي",
+        "route": "/circle",
+        "icon": "Users"
+      },
+      {
+        "id": "more",
+        "label": "المزيد",
+        "route": "/more",
+        "icon": "Menu"
+      }
+    ],
+    "immersive_mode": "Bottom bar hides automatically during official Mushaf reading"
+  },
+  "screens": [
+    {
+      "id": 1,
+      "name": "البداية والتعريف",
+      "route": "/onboarding",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Logo (symbol only)",
+        "3 feature cards (مصحفك الرسمي، أذكارك ومواقيتك، حلقة تحفيظ بمعلم)",
+        "Primary Orange CTA: ابدأ",
+        "Skip button: تخطي"
+      ],
+      "rules": [
+        "Shown once on first launch",
+        "Zero Quran verses"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "تسجيل الدخول",
+      "route": "/login",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Logo (symbol only)",
+        "Email input",
+        "Password input",
+        "Forgot password link",
+        "Primary CTA: تسجيل الدخول",
+        "Outlined CTA: إنشاء حساب",
+        "Prominent Guest CTA: الدخول كضيف"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "الرئيسية",
+      "route": "/home",
+      "roles": [
+        "guest",
+        "student",
+        "teacher",
+        "admin"
+      ],
+      "components": [
+        "Header (Logo + App name + Notifications)",
+        "Hero Next Prayer Card (City, Countdown, Progress bar)",
+        "Standout Orange CTA (Guest: تحفظ وحدك؟ خلِّ معلمًا يسمعك ويتابعك) OR Next Wird Card (Student)",
+        "Ayah of the Day Card (Verified API source)",
+        "Dhikr of the Day Card",
+        "2x2 Quick Grid (المصحف، الأذكار، السبحة، القبلة)"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "المصحف الرسمي",
+      "route": "/mushaf",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Official Madinah Mushaf page image (API)",
+        "Translucent top overlay (Surah, Juz, Page X/604)",
+        "Bottom overlay toolbar (Index, Search, Bookmark, Audio, Interactive Mode, Exit)"
+      ],
+      "behavior": [
+        "Swipe changes page only inside container",
+        "Offline caching + preload adjacent 2 pages"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "فهرس المصحف",
+      "route": "/mushaf/index",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Search bar (Surah/Keyword)",
+        "4 Tabs: السور (114), الأجزاء (30), الصفحات, علاماتي",
+        "Surah list rows with Eastern Arabic number badge, name without diacritics, ayah count, start page"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "التفسير والصوت",
+      "route": "/mushaf/tafsir",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Ayah selector chips",
+        "Tafsir Al-Saadi card with attribution",
+        "Copy Ayah button",
+        "Orange CTA: احفظ من هنا",
+        "Sticky audio player bar (Play/Pause, Ayah vs Full Page toggle)"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "المصحف التفاعلي والاختبار الذاتي",
+      "route": "/mushaf/interactive",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "15-line justified Uthmanic layout",
+        "Tappable word blocks",
+        "Hide Ayahs toggle for self-test",
+        "Reveal Ayah button",
+        "Mutashabihat (المتشابهات) drawer",
+        "Font size control"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "الأذكار والأدعية",
+      "route": "/adhkar",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Category tabs (الصباح، المساء، بعد الصلاة، النوم، الاستيقاظ، أدعية)",
+        "Dhikr cards with circular progress ring counter",
+        "Source attribution",
+        "Daily reset logic",
+        "Offline support"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "السبحة",
+      "route": "/tasbih",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Dhikr dropdown selector",
+        "Large circular progress ring with center counter",
+        "Goal pills (٣٣ / ١٠٠ / حر)",
+        "Reset with confirmation",
+        "Haptic feedback on target"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "مواقيت الصلاة",
+      "route": "/prayer-times",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Location pill + Umm Al-Qura method badge",
+        "Hero Next Prayer card with live countdown and timeline arc",
+        "Grouped list of 6 times (الفجر، الشروق، الظهر، العصر، المغرب، العشاء) with bell toggles"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "اتجاه القبلة",
+      "route": "/qibla",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Live precision compass dial",
+        "Orange pointer arrow toward Kaaba icon",
+        "Degree readout in Eastern Arabic",
+        "City & distance to Makkah",
+        "Calibration status pill"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "حلقتي (واجهة الضيف)",
+      "route": "/circle/guest",
+      "roles": [
+        "guest"
+      ],
+      "components": [
+        "Orange Hero CTA card (مجاني بالكامل • تسميع مباشر بالصوت)",
+        "3 numbered onboarding steps",
+        "Primary CTA: ابدأ طلب الانضمام",
+        "Link: عندي حساب — تسجيل الدخول"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "إنشاء الحساب ونموذج طلب الانضمام",
+      "route": "/join-request",
+      "roles": [
+        "guest"
+      ],
+      "components": [
+        "Step 1: Account creation",
+        "Step 2: Full form (الاسم، السن، الجنس، البلد، المدينة، مقدار الحفظ، نقطة البداية، الهدف، الأيام والأوقات، وسيلة التواصل، تجربة سابقة، ملاحظة)",
+        "Offline draft fallback on network error"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "طلبات الانضمام (المدير والمعلم)",
+      "route": "/admin/requests",
+      "roles": [
+        "admin",
+        "teacher"
+      ],
+      "components": [
+        "Status filter pills (قيد الانتظار، مقبول، مرفوض)",
+        "Full student detail card",
+        "Admin actions: قبول كمعلم / عرض على المعلمين",
+        "Teacher actions: موافقة واختيار حلقة / رفض"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "الحلقات",
+      "route": "/circles",
+      "roles": [
+        "student",
+        "teacher",
+        "admin"
+      ],
+      "components": [
+        "Create circle button (Teacher/Admin)",
+        "Circle cards (Name, teacher, schedule, capacity bar, overall progress ring)",
+        "Privacy rule: students never see individual peer grades"
+      ]
+    },
+    {
+      "id": 16,
+      "name": "خطط الطالب وأوراده",
+      "route": "/plans",
+      "roles": [
+        "student",
+        "teacher",
+        "admin"
+      ],
+      "components": [
+        "3 Plan cards: حفظ جديد, مراجعة أساسية, مراجعة بعيدة",
+        "Daily wird lock/unlock status",
+        "30-Juz progress heatmap grid",
+        "Streak counter"
+      ]
+    },
+    {
+      "id": 17,
+      "name": "جلسة التسميع المباشر — الطالب",
+      "route": "/recitation/student",
+      "roles": [
+        "student"
+      ],
+      "components": [
+        "Live call header (Teacher name, timer, live dot)",
+        "Empty Mushaf skeleton with word placeholders",
+        "Real-time revealed words & marked error tooltip",
+        "Bottom audio bar (Mute, Speaker, End Call)"
+      ]
+    },
+    {
+      "id": 18,
+      "name": "جلسة التسميع المباشر — المعلم",
+      "route": "/recitation/teacher",
+      "roles": [
+        "teacher",
+        "admin"
+      ],
+      "components": [
+        "Live call header (Student name, timer)",
+        "Full Mushaf wird page (tap word to mark error)",
+        "Sticky dark petrol bottom dock: 4 error chips (نسيان، تردد، تبديل، تشابه)",
+        "Orange CTA: إظهار الآية التالية",
+        "Approve Mastery / Request Redo buttons"
+      ]
+    },
+    {
+      "id": 19,
+      "name": "النتيجة والأخطاء",
+      "route": "/recitation/result",
+      "roles": [
+        "student",
+        "teacher"
+      ],
+      "components": [
+        "Animated circular score ring",
+        "3 metric cards (الأخطاء، المدة، الورد التالي)",
+        "Error pattern breakdown bars",
+        "Open Next Wird button"
+      ]
+    },
+    {
+      "id": 20,
+      "name": "لوحة المعلم وطلابه",
+      "route": "/teacher/dashboard",
+      "roles": [
+        "teacher",
+        "admin"
+      ],
+      "components": [
+        "3 metric cards (طلابي، طلبات تسميع، متأخرون)",
+        "Incoming live recitation alert card (قبول/رفض)",
+        "Student list with wird, streak, and last score"
+      ]
+    },
+    {
+      "id": 21,
+      "name": "لوحة المدير",
+      "route": "/admin/dashboard",
+      "roles": [
+        "admin"
+      ],
+      "components": [
+        "2x2 metric bento grid (المعلمون، الطلاب، طلبات الانضمام، الحلقات)",
+        "QR Code & Invite Link card",
+        "Management menu (إدارة المعلمين، توزيع الطلاب، إعدادات المنصة)"
+      ]
+    },
+    {
+      "id": 22,
+      "name": "الختمة الجماعية",
+      "route": "/khatmah",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Khatmah room hero card with code & progress bar",
+        "30-Juz interactive status grid (منجز، قيد القراءة، متاح)"
+      ]
+    },
+    {
+      "id": 23,
+      "name": "وضع الأطفال",
+      "route": "/kids",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Extra-large friendly UI",
+        "Star reward pill",
+        "3 big tactile cards (وردي القصير، أذكار الصغار، مكافآتي)",
+        "Exit via Settings only"
+      ]
+    },
+    {
+      "id": 24,
+      "name": "التقرير الأسبوعي",
+      "route": "/report",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "3 metric cards (أيام النشاط، السلسلة، الأوراد)",
+        "Weekly bar chart",
+        "Errors needing review list"
+      ]
+    },
+    {
+      "id": 25,
+      "name": "المزيد",
+      "route": "/more",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Grouped menu list: السبحة، مواقيت الصلاة، القبلة، الختمة الجماعية، وضع الأطفال، التقرير الأسبوعي، الإعدادات، عن التطبيق والتراخيص"
+      ]
+    },
+    {
+      "id": 26,
+      "name": "الإعدادات",
+      "route": "/settings",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Location & calculation method",
+        "Dark mode toggle",
+        "Font size control",
+        "Smart reminders toggle",
+        "Live sync status & button",
+        "In-app update check"
+      ]
+    },
+    {
+      "id": 27,
+      "name": "عن التطبيق والتراخيص",
+      "route": "/about",
+      "roles": [
+        "all"
+      ],
+      "components": [
+        "Symbol-only logo + Version",
+        "Free Sadaqah Jariyah statement",
+        "Licenses list (Madinah Mushaf API, KFGQPC Font, Tafsir Al-Saadi, Privacy Policy)"
+      ]
+    }
+  ],
+  "core_user_flows": {
+    "guest_to_student": [
+      "Guest uses free features and sees Orange Join CTA",
+      "Taps CTA -> Creates Account -> Submits full Join Request form",
+      "Request reaches Admin (Accepts personally OR broadcasts to Teachers)",
+      "First Teacher acceptance wins -> Request locks for others -> Admin notified",
+      "Student gains access to Circle, Plans, and Live Recitation"
+    ],
+    "live_recitation": [
+      "Student requests live recitation from active daily wird",
+      "Teacher receives live alert and accepts",
+      "Two-way voice session starts immediately",
+      "Student recites against empty skeleton; Teacher marks word-level errors in 2 taps",
+      "Teacher reveals completed verses and approves mastery or requests redo",
+      "Result & Score screen appears immediately for Student"
+    ]
+  }
+}
