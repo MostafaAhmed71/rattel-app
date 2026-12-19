@@ -1697,6 +1697,58 @@ body.dark .mr-group{background:#173037;border-color:#24434a}
 body.dark .mr-row{color:#eef3ec;border-color:#24434a}
 body.dark .mr-ic{background:#1d3a40;color:#9fe3d8}
 body.dark .mr-login{color:#eef3ec;border-color:#24434a}
+
+/* ===== لوحة المعلم ===== */
+#realPage .tb{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:-2px 0 16px;padding:2px 0 12px}
+#realPage .rtb-mid{text-align:center}
+#realPage .rtb-mid h1{font-size:21px;font-weight:700;color:var(--petrol);margin:0;line-height:1.4}
+#realPage .rtb-mid small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+#realPage .tb-left button{position:relative}
+.rtb-dot{position:absolute;top:8px;inset-inline-end:9px;width:8px;height:8px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 2px var(--paper)}
+.td-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.td-stat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px 8px;text-align:center;box-shadow:var(--shadow)}
+.td-stat span{display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;font-weight:700;color:var(--petrol)}
+.td-stat b{display:block;font-size:30px;font-weight:700;color:var(--petrol);line-height:1.35;margin-top:2px}
+.td-stat small{display:block;font-size:11.5px;color:var(--muted)}
+.td-hot{width:8px;height:8px;border-radius:50%;background:var(--orange)}
+.td-reqs{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.td-req{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 16px;box-shadow:var(--shadow)}
+.td-req.live{border-color:#BFDCD5}
+.td-req-top{display:flex;align-items:center;gap:7px;font-size:14.5px;color:var(--petrol)}
+.td-req-top span{color:var(--muted);font-size:12.5px}
+.td-live-dot{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
+.td-req.live .td-live-dot{background:#22A06B;box-shadow:0 0 0 4px rgba(34,160,107,.15)}
+.td-req-who{display:flex;gap:12px;align-items:flex-start;margin-top:12px}
+.td-av{width:42px;height:42px;border-radius:50%;background:var(--soft);border:1px solid var(--line);display:grid;place-items:center;font-weight:700;color:var(--petrol);flex:none}
+.td-req-who b{display:block;font-size:16px;color:var(--petrol)}
+.td-req-who small{display:block;font-size:13px;color:var(--muted);line-height:1.7}
+.td-req-who .td-note{color:var(--ink)}
+.td-req-grade{margin-top:8px}
+.td-req-acts{display:flex;gap:10px;margin-top:12px}
+.td-accept{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--petrol2);color:#fff;font-weight:700;font-size:16px;border-radius:14px;padding:12px}
+.td-accept svg{width:19px;height:19px}
+.td-decline{flex:1;background:#fff;border:1.5px solid var(--line);color:var(--muted);font-weight:700;font-size:16px;border-radius:14px;padding:12px}
+.td-accept:active,.td-decline:active{transform:scale(.98)}
+.td-links{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.td-links button{background:none;color:var(--petrol2);font-size:13.5px;font-weight:600;padding:2px 0}
+.td-sec{display:flex;align-items:center;justify-content:space-between;margin:22px 2px 10px}
+.td-sec h2{font-size:17px;font-weight:700;color:var(--petrol);margin:0}
+.td-sec button{background:none;color:var(--petrol2);font-size:13.5px;font-weight:600}
+.td-list{display:flex;flex-direction:column;gap:10px}
+.td-st{width:100%;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:13px 16px;box-shadow:var(--shadow);color:var(--ink)}
+.td-st:active{transform:scale(.99)}
+.td-st-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.td-st-top b{font-size:16px;color:var(--petrol)}
+.td-tag{font-style:normal;font-size:12px;font-weight:600;border-radius:8px;padding:3px 9px;flex:none}
+.td-tag.due{background:var(--due-bg);color:var(--orange-ink)}
+.td-tag.late{background:#FBE7E4;color:#A23B2C}
+.td-st small{display:block;font-size:13px;color:var(--muted);margin-top:3px}
+.td-st-foot{display:flex;justify-content:space-between;align-items:center;margin-top:6px;font-size:12.5px;color:var(--muted)}
+.td-st-foot span:first-child{display:flex;align-items:center;gap:5px;color:var(--petrol2);font-weight:600}
+.td-st-foot svg{width:16px;height:16px}
+body.dark .td-stat,body.dark .td-req,body.dark .td-st{background:#173037;border-color:#24434a}
+body.dark .td-stat span,body.dark .td-stat b,body.dark .td-req-who b,body.dark .td-st-top b,body.dark .td-sec h2,body.dark #realPage .rtb-mid h1,body.dark .td-req-top{color:#eef3ec}
+body.dark .td-decline{background:transparent;border-color:#24434a;color:#cfe3e0}
 </style>
 </head>
 <body>
@@ -3600,6 +3652,38 @@ function myStudentsHtml(){
       :emptyBox("لا طلاب مرتبطين بك بعد. أنشئ دعوة طالب واختر نفسك معلمًا له، أو اقبل طالبًا من طلبات الانضمام.",
         '<button class="btn petrol" onclick="realGo(\'students\')">إنشاء دعوة طالب لي</button>',"users"));
 }
+/* شريط عنوان الواجهة المسجلة (مطابق لشريط الضيف) */
+function realTitleBar(title,sub){
+  var unread=(cache.notifications||[]).filter(function(n){return !n.read_at;}).length;
+  return '<header class="tb rtb"><div class="tb-brand"><img src="zadi-logo.png" alt=""><b>رفيق</b></div>'+
+    '<div class="rtb-mid"><h1>'+esc(title)+'</h1>'+(sub?'<small>'+esc(sub)+'</small>':"")+'</div>'+
+    '<div class="tb-left">'+
+    '<button onclick="realGo(\'notifications\')" aria-label="الإشعارات">'+hmIcon("bell")+(unread?'<i class="rtb-dot"></i>':"")+'</button>'+
+    '<button onclick="realGo(\'settings\')" aria-label="حسابي والإعدادات">'+hmIcon("user")+'</button></div></header>';
+}
+function tdStat(label,num,sub,hot){
+  return '<div class="td-stat"><span>'+(hot?'<i class="td-hot"></i>':"")+label+'</span><b>'+ar(num)+'</b><small>'+sub+'</small></div>';
+}
+/* الورد الحالي للطالب: أول ورد غير معتمد بترتيب الأوراد */
+function tdCurrentWard(studentId){
+  var ws=cache.wards.filter(function(w){return w.student_id===studentId&&w.status!=="approved"&&w.status!=="locked";});
+  ws.sort(function(x,y){return (x.due_on||"").localeCompare(y.due_on||"")||(x.seq||0)-(y.seq||0);});
+  return ws[0]||null;
+}
+function tdPages(w){return w.page_from===w.page_to?"الصفحة "+ar(w.page_from):"الصفحات "+ar(w.page_from)+"–"+ar(w.page_to);}
+function tdDue(d){
+  var t=todayRiyadh();if(d===t)return "موعده اليوم";
+  if(d<t){var n=Math.round((new Date(t)-new Date(d))/864e5);return "متأخر "+(n===1?"يومًا":n===2?"يومين":ar(n)+(n<=10?" أيام":" يومًا"));}
+  try{return "موعده "+new Intl.DateTimeFormat("ar-SA-u-nu-arab",{day:"numeric",month:"long",timeZone:"UTC"}).format(new Date(d+"T00:00:00Z"));}catch(e){return "موعده "+d;}
+}
+window.tdDeclineLive=async function(sessionId){
+  if(!confirm("رفض الجلسة المباشرة الآن؟ يبقى طلب التسميع عندك ويمكن للطالب طلب جلسة جديدة."))return;
+  loading(true);
+  try{await rpc("end_live_session",{p_session_id:sessionId});toast("رُفضت الجلسة المباشرة");
+    await loadRealData();renderReal("dash");}
+  catch(e){toast(netErr(e));}
+  loading(false);
+};
 function teacherDash(){
   var queue=decisionQueue();
   if(profile.role==="admin")queue=queue.filter(function(it){return adminHandles(it.studentId);});
@@ -3607,55 +3691,60 @@ function teacherDash(){
     return ["ready","needs_repeat"].indexOf(w.status)>=0 && w.due_on<todayRiyadh()
       && (profile.role!=="admin"||adminHandles(w.student_id));
   });
-  var studentsCount=profile.role==="admin"?myStudents().length
-    :cache.students.filter(function(s){return s.role==="student";}).length;
-  var titleWord=queue.length===0?"لا أحد":queue.length===1?"طالب واحد":
-    queue.length===2?"طالبان":ar(queue.length)+" طلاب";
-  var verb=queue.length===1?"ينتظر قرارك":queue.length===2?"ينتظران قرارك":"ينتظرون قرارك";
-  var head='<div class="ward-top"><div><div class="ward-kicker">'+greetingWord()+
-    (profile.role==="admin"?" · لوحة المدير":" يا أستاذ")+'</div>'+
-    '<div class="ward-name">'+esc(profile.name||"أستاذ")+'</div></div>'+
-    '<span class="streak-pill">'+lucide("users")+' '+ar(studentsCount)+' طالب</span></div>'+
-    '<h1 class="dash-title"><span class="dash-num">'+esc(titleWord)+'</span><br>'+verb+'</h1>'+
-    (late.length?'<p class="dash-sub">'+ar(late.length)+' ورد متأخر عن استحقاقه</p>':"");
-  var list=queue.length?'<div class="sheet-list queue-sheet">'+queue.map(function(it){
+  /* الجلسة المباشرة أولًا: الطالب ينتظر على الخط الآن */
+  queue=queue.filter(function(it){return it.live;}).concat(queue.filter(function(it){return !it.live;}));
+  var lateStudents={};late.forEach(function(w){lateStudents[w.student_id]=1;});
+  var students=profile.role==="admin"?myStudents()
+    :cache.students.filter(function(s){return s.role==="student";});
+  var head=realTitleBar(profile.role==="admin"?"طلابي":"لوحة المعلم",
+      (profile.name||"")+(profile.role==="admin"?" • لوحة المدير":""))+
+    '<div class="td-stats">'+
+      tdStat("طلابي",students.length,"طالبًا مرتبطًا بك")+
+      tdStat("طلبات تسميع",queue.length,"تنتظر قرارك",queue.length>0)+
+      tdStat("متأخرون",Object.keys(lateStudents).length,"ورد بعد موعده")+
+    '</div>';
+  var list=queue.length?queue.map(function(it){
     var w=it.ward,p=w?planOf(w):{};
     var name=studentName(it.studentId);
-    var primary=it.live&&w
-      ?'<button class="queue-start" onclick="joinLiveSession(\''+w.id+'\')">انضم</button>'
-      :w?'<button class="queue-start" onclick="openSession(\''+w.id+'\')">ابدأ</button>':"";
-    var secondary=[];
-    if(it.live&&w)secondary.push('<button onclick="openSession(\''+w.id+'\')">جلسة التسميع</button>');
+    var accept=it.live&&w?'joinLiveSession(\''+w.id+'\')':w?'openSession(\''+w.id+'\')':"";
+    var links=[];
     if(it.requested&&w){
-      secondary.push('<button onclick="realDecide(\''+w.id+'\',true)">اعتماد الإتقان</button>');
-      secondary.push('<button onclick="realDecide(\''+w.id+'\',false)">طلب إعادة</button>');
+      links.push('<button onclick="realDecide(\''+w.id+'\',true)">اعتماد الإتقان</button>');
+      links.push('<button onclick="realDecide(\''+w.id+'\',false)">طلب إعادة</button>');
     }
-    if(it.studentId)secondary.push('<button onclick="openStudentReport(\''+it.studentId+'\')">التقرير</button>');
-    return '<div class="queue-row'+(it.live?" live":"")+'">'+
-      '<span class="avatar">'+esc((name||"ط").charAt(0))+'</span>'+
-      '<span class="pinfo"><b>'+esc(name)+'</b>'+
-      (it.live?'<span class="live-tag">جلسة مباشرة منتظرة</span>':"")+
-      '<small>'+(w?esc(PLAN_NAMES[p.type]||"ورد")+' · ورد '+ar(w.seq)+' · الصفحات '+ar(w.page_from)+'–'+ar(w.page_to)
-        :"جلسة مباشرة على ورد غير محمّل بعد")+
-      '<br>ينتظر '+esc(waitText(it.at))+(it.at?' · '+esc(fmtDateTime(it.at)):"")+
-      (w&&w.request_note?'<br>'+esc(w.request_note):"")+
-      (w&&w.audio_path?'<br><b class="audio-arrived">وصل تسميع صوتي · '+esc(fmtDateTime(audioSentAt(w)))+'</b>':"")+
-      '</small><span class="queue-grade">'+gradeTrendHtml(it.studentId,cache.wards,cache.errors)+'</span>'+
-      (secondary.length?'<span class="queue-links">'+secondary.join("")+'</span>':"")+
-      '</span>'+primary+'</div>';
-  }).join("")+'</div>'
-    :emptyBox("لا أحد ينتظر قرارك الآن. طلبات التسميع والجلسات المباشرة المنتظرة ستظهر هنا مرتبة بالأقدمية.",
+    if(it.studentId)links.push('<button onclick="openStudentReport(\''+it.studentId+'\')">التقرير</button>');
+    return '<section class="td-req'+(it.live?" live":"")+'">'+
+      '<div class="td-req-top"><i class="td-live-dot"></i><b>'+(it.live?"طلب تسميع مباشر وارد":"طلب تسميع")+'</b><span>• '+esc(waitText(it.at))+'</span></div>'+
+      '<div class="td-req-who"><span class="td-av">'+esc((name||"ط").charAt(0))+'</span>'+
+        '<div><b>الطالب: '+esc(name)+'</b><small>'+(w?'الورد: '+esc(PLAN_NAMES[p.type]||"ورد")+' · ورد '+ar(w.seq)+' · '+tdPages(w)
+          :"جلسة مباشرة على ورد غير محمّل بعد")+'</small>'+
+        (w&&w.request_note?'<small class="td-note">'+esc(w.request_note)+'</small>':"")+'</div></div>'+
+      '<div class="td-req-grade">'+gradeTrendHtml(it.studentId,cache.wards,cache.errors)+'</div>'+
+      '<div class="td-req-acts">'+
+        (accept?'<button class="td-accept" onclick="'+accept+'">'+hmIcon("phone")+(it.live?"قبول":"ابدأ التسميع")+'</button>':"")+
+        (it.live?'<button class="td-decline" onclick="tdDeclineLive(\''+it.live.id+'\')">رفض</button>':"")+
+      '</div>'+
+      (links.length?'<div class="td-links">'+links.join("")+'</div>':"")+
+    '</section>';
+  }).join("")
+    :emptyBox("لا أحد ينتظر قرارك الآن. طلبات التسميع والجلسات المباشرة ستظهر هنا فور وصولها.",
       '<button class="btn petrol" onclick="realReload(\'dash\')">'+lucide("rotateCcw")+' تحديث اللوحة</button>',"clock");
-  var first=queue[0], firstWard=first&&first.ward;
-  var bottomBar=firstWard
-    ?'<button class="petrol-bar dash-bar" onclick="'+(first.live?"joinLiveSession":"openSession")+
-      '(\''+firstWard.id+'\')"><span><b>أقدم طلب أولًا</b>'+
-      '<small>'+esc(studentName(first.studentId))+' · '+esc(waitText(first.at))+'</small></span>'+
-      '<span class="dash-bar-arrow">‹</span></button>'
-    :"";
-  return head+list+bottomBar+
-    myStudentsHtml()+
-    '<div class="sec"><h2>الإشعارات</h2></div>'+
+  var rows=students.map(function(st){
+    var cnt=studentWardCounts(st.id),cur=tdCurrentWard(st.id),t=studentGradeTrend(st.id,cache.wards,cache.errors);
+    var tag=cnt.requested?'<em class="td-tag due">ينتظر التسميع</em>':lateStudents[st.id]?'<em class="td-tag late">متأخر</em>':"";
+    return '<button class="td-st" onclick="openStudent(\''+st.id+'\')">'+
+      '<div class="td-st-top"><b>'+esc(st.name||"بدون اسم")+'</b>'+tag+'</div>'+
+      '<small>'+(cur?'الورد: '+tdPages(cur)+(cur.due_on?' · '+esc(tdDue(cur.due_on)):""):"لا ورد مفتوح الآن")+'</small>'+
+      '<div class="td-st-foot"><span>'+hmIcon("check")+(t.last?'آخر تسميع: '+ar(t.last.score)+'٪':'لا ورد معتمد بعد')+'</span>'+
+      '<span>'+ar(cnt.done)+' من '+ar(cnt.total)+' وردًا</span></div></button>';
+  }).join("");
+  return head+'<div class="td-reqs">'+list+'</div>'+
+    '<div class="td-sec"><h2>قائمة الطلاب ('+ar(students.length)+')</h2>'+
+      '<button onclick="realGo(\'students\')">إدارة الطلاب</button></div>'+
+    (students.length?'<div class="td-list">'+rows+'</div>'
+      :emptyBox("لا طلاب مرتبطين بك بعد. أنشئ دعوة طالب وشاركها معه.",
+        '<button class="btn petrol" onclick="realGo(\'students\')">إنشاء دعوة طالب</button>',"users"))+
+    '<div class="td-sec"><h2>الإشعارات</h2></div>'+
     '<div class="sheet-list">'+notifList()+'</div>';
 }
 window.realDecide=async function(id,approve){
@@ -10405,6 +10494,8 @@ var HM_IC={
  moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/>',
  compass:'<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
  beads:'<circle cx="12" cy="4.5" r="1.6"/><circle cx="17.3" cy="6.7" r="1.6"/><circle cx="19.5" cy="12" r="1.6"/><circle cx="17.3" cy="17.3" r="1.6"/><circle cx="6.7" cy="17.3" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="6.7" cy="6.7" r="1.6"/><path d="M12 19v3"/>',
+ phone:'<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+ check:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
  chev:'<path d="m15 18-6-6 6-6"/>',
  smile:'<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
  calchart:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 18v-3"/><path d="M12 18v-5"/><path d="M16 18v-2"/>',
