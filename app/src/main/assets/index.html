@@ -1636,6 +1636,47 @@ body.dark .hm-card-p,body.dark .hm-ayah-text{color:#d7e3e0}
 body.dark #zadiPage .tb{border-color:#24434a}
 body.dark .tb-brand b,body.dark #zadiPage .tb h1,body.dark .tb-left button,body.dark .jn-steps-t,body.dark .jn-steps li b,body.dark .jn-link{color:#eef3ec}
 body.dark .jn-n{background:#1d3a40;color:#9fe3d8}
+
+/* ===== نموذج طلب الانضمام ===== */
+#splash .jf-bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:8px;margin:0 0 18px}
+.jf-back{display:flex;align-items:center;gap:6px;background:none;color:var(--petrol);justify-self:start;padding:6px 0}
+.jf-back svg{width:22px;height:22px}
+.jf-back b{font-size:18px;font-weight:700}
+#splash .jf-bar h2{margin:0;font-size:18px;font-weight:700;color:var(--petrol);text-align:center;white-space:nowrap}
+.jf-cancel{justify-self:end;background:none;color:var(--petrol);font-size:14.5px;font-weight:600;padding:6px 0}
+.jf-steps{margin-bottom:14px}
+.jf-steplab{font-size:14px;font-weight:600;color:var(--petrol);margin-bottom:9px}
+.jf-steps .stepbar{margin:0}
+.jf-steps .stepbar i{height:7px;transition:background .3s var(--ease)}
+.jf-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:6px 16px 18px;box-shadow:var(--shadow);animation:rise .35s var(--ease) both}
+.jf-card[hidden]{display:none}
+#splash .authform p.jf-intro{color:var(--muted)!important;font-size:13.5px;line-height:1.9;margin:12px 0 0}
+.jf-f{display:block;margin-top:16px}
+.jf-f>span{display:block;font-size:14px;font-weight:700;color:var(--petrol);margin-bottom:8px}
+.jf-f>span small{font-weight:500;color:var(--muted)}
+.jf-in{position:relative;display:flex;align-items:center}
+.jf-in svg{position:absolute;inset-inline-start:14px;width:20px;height:20px;color:var(--petrol2);pointer-events:none}
+.jf-in input,.jf-in select,.jf-f textarea{width:100%;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:13px 14px;font:inherit;font-size:15px;color:var(--ink);min-height:50px}
+.jf-in svg+input,.jf-in svg+select{padding-inline-start:44px}
+.jf-in select{appearance:none;-webkit-appearance:none;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23526665' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat left 14px center/18px;padding-inline-end:40px}
+.jf-in input:focus,.jf-in select:focus,.jf-f textarea:focus{outline:0;border-color:var(--petrol2);box-shadow:0 0 0 4px rgba(5,94,91,.12)}
+.jf-in input::placeholder,.jf-f textarea::placeholder{color:#a9a493}
+.jf-f textarea{resize:vertical;min-height:84px;line-height:1.8}
+.jf-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.jf-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.jf-chip{background:var(--soft);border:1.5px solid var(--line);color:var(--petrol);border-radius:99px;padding:8px 14px;font-size:13.5px;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+.jf-chip[aria-pressed="true"]{background:var(--ok-bg);border-color:var(--petrol2);color:var(--petrol2)}
+.jf-chip:active{transform:scale(.96)}
+.jf-seg{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border:1.5px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.jf-seg button{background:none;border-radius:10px;padding:10px;font-size:15px;font-weight:600;color:var(--muted)}
+.jf-seg button[aria-pressed="true"]{background:#fff;color:var(--petrol);box-shadow:0 2px 8px rgba(3,64,62,.1)}
+.jf-cta{width:100%;margin-top:22px;background:var(--orange);color:#fff;font-size:17px;font-weight:700;border-radius:99px;padding:16px;box-shadow:0 12px 26px rgba(254,122,8,.28)}
+.jf-cta[hidden]{display:none}
+.jf-cta:active{transform:scale(.985)}
+#splash .authform p.jf-foot{text-align:center;color:var(--muted)!important;font-size:12.5px;line-height:1.8;margin:12px 0 0}
+body.dark .jf-card{background:#173037;border-color:#24434a}
+body.dark .jf-in input,body.dark .jf-in select,body.dark .jf-f textarea{background:#10262b;border-color:#24434a;color:#eef3ec}
+body.dark .jf-f>span,body.dark .jf-steplab,body.dark .jf-back,body.dark .jf-cancel,body.dark #splash .jf-bar h2{color:#eef3ec}
 </style>
 </head>
 <body>
@@ -1755,9 +1796,7 @@ body.dark .jn-n{background:#1d3a40;color:#9fe3d8}
     </div>
 
     <div class="authform" id="auth-join" style="display:none">
-      <button class="au-back" type="button" onclick="zadiGuest()">› رجوع للدخول كضيف</button>
-      <h2 class="au-h2">طلب الانضمام إلى حلقة أو معلم</h2>
-      <p class="au-p">أنشئ حسابك واملأ بياناتك كاملة، وسيصل طلبك لمدير المنصة ليعرضه على المعلمين أو يقبلك هو.</p>
+      <header class="jf-bar"><button type="button" class="jf-back" onclick="zadiJoinBack()" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg><b>رفيق</b></button><h2>طلب الانضمام لحلقة</h2><button type="button" class="jf-cancel" onclick="zadiGuest()">إلغاء</button></header>
       <div id="zadiJoinMount"></div>
     </div>
 
@@ -1830,6 +1869,7 @@ function loading(on){ var el=document.getElementById("realLoader"); if(el) el.st
 function authMsg(text, ok){
   var el=document.getElementById("authMsg"); if(!el) return;
   el.textContent=text||""; el.className="msg"+(text?(" show "+(ok?"good":"warn")):"");
+  if(text&&el.scrollIntoView)try{el.scrollIntoView({block:"center",behavior:"smooth"});}catch(e){}
 }
 function netErr(e){
   if(e && e.message==="Failed to fetch") return "لا يوجد اتصال بالإنترنت. تحقق من الشبكة وحاول مرة أخرى.";
@@ -10931,27 +10971,90 @@ window.zadiStartJoin=function(){
  var sp=document.getElementById("splash");if(sp){sp.style.display="";sp.classList.add("active");}
  showAuth("join");
 };
-function zadiJoinFormHtml(){
- return '<div class="steplab">الخطوة ٢ من ٢ · بيانات الطالب والحفظ</div>'+
-  '<div class="stepbar"><i class="on"></i><i class="on"></i></div>'+
-  '<div class="card form" id="zadiJoinForm">'+
-  '<label>الاسم الكامل<input id="joinName" type="text" autocomplete="name" placeholder="أدخل الاسم الثلاثي كما في الهوية"></label>'+
-  '<label>البريد الإلكتروني<input id="joinEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="email"></label>'+
-  '<label>كلمة السر<input id="joinPass" type="password" dir="ltr" placeholder="٦ أحرف على الأقل" autocomplete="new-password"></label>'+
-  '<div class="row2"><label>السن<input id="joinAge" type="number" min="4" max="100"></label>'+
-  '<label>الجنس<select id="joinGender"><option value="male">ذكر</option><option value="female">أنثى</option></select></label></div>'+
-  '<div class="row2"><label>البلد<input id="joinCountry" type="text"></label>'+
-  '<label>المدينة<input id="joinCity" type="text"></label></div>'+
-  '<label>مقدار حفظك الحالي<input id="joinMemorized" type="text" placeholder="مثال: ٥ أجزاء / لا أحفظ بعد"></label>'+
-  '<label>من أين تريد أن تبدأ؟<input id="joinStart" type="text" placeholder="مثال: من جزء عمّ / من سورة البقرة"></label>'+
-  '<label>هدفك<input id="joinGoal" type="text" placeholder="مثال: ختم القرآن في سنتين"></label>'+
-  '<label>الأوقات والأيام المتاحة<input id="joinTimes" type="text" placeholder="مثال: السبت والاثنين بعد العشاء"></label>'+
-  '<label>وسيلة التواصل<input id="joinContact" type="text" placeholder="رقم واتساب أو بريد"></label>'+
-  '<label>هل حفظت قبلًا مع معلم؟<select id="joinHadTeacher"><option value="no">لا</option><option value="yes">نعم</option></select></label>'+
-  '<label>ملاحظة حرة<textarea id="joinNote" rows="3"></textarea></label>'+
-  '<button class="rolebtn primary" onclick="zadiSubmitJoin()">إرسال الطلب</button>'+
-  '<p style="text-align:center;color:var(--muted);font-size:12.5px;margin:4px 0 0">التطبيق مجاني بالكامل · سيتم مراجعة طلبك والرد خلال ٢٤ ساعة</p></div>';
+var JF_IC={
+ user:'<circle cx="12" cy="8" r="4"/><path d="M5 21a7 7 0 0 1 14 0"/>',
+ mail:'<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>',
+ lock:'<rect width="18" height="11" x="3" y="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+ book:'<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+ flag:'<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.33 2q2 0 3.67-.8a1 1 0 0 1 1 .8v11a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+ target:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+ phone:'<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+ pin:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+ cal:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>'
+};
+function jfIc(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+JF_IC[k]+'</svg>';}
+function jfField(id,label,icon,input){return '<label class="jf-f" for="'+id+'"><span>'+label+'</span><div class="jf-in">'+(icon?jfIc(icon):"")+input+'</div></label>';}
+function jfChips(group,items,multi){
+ return '<div class="jf-chips" data-group="'+group+'"'+(multi?' data-multi="1"':'')+'>'+items.map(function(t){
+  return '<button type="button" class="jf-chip" aria-pressed="false" onclick="zadiJoinChip(this)">'+t+'</button>';}).join("")+'</div>';
 }
+function zadiJoinFormHtml(){
+ var c=(typeof zadiCity==="function")?zadiCity():null;
+ return '<div class="jf-steps"><div class="jf-steplab" id="jfStepLab">الخطوة ١ من ٢ • بيانات الحساب</div>'+
+  '<div class="stepbar"><i class="on" id="jfBar1"></i><i id="jfBar2"></i></div></div>'+
+  /* الخطوة ١: الحساب */
+  '<div class="jf-card" id="jfStep1">'+
+   '<p class="jf-intro">أنشئ حسابك أولًا، ثم أكمل بيانات حفظك. يصل طلبك لمدير المنصة ليعرضه على المعلمين أو يقبلك هو.</p>'+
+   jfField("joinName","الاسم الكامل","user",'<input id="joinName" type="text" autocomplete="name" placeholder="أدخل الاسم الثلاثي كما في الهوية">')+
+   jfField("joinEmail","البريد الإلكتروني","mail",'<input id="joinEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="email">')+
+   jfField("joinPass","كلمة السر","lock",'<input id="joinPass" type="password" dir="ltr" placeholder="٦ أحرف على الأقل" autocomplete="new-password">')+
+  '</div>'+
+  /* الخطوة ٢: بيانات الطالب والحفظ */
+  '<div class="jf-card" id="jfStep2" hidden>'+
+   '<div class="jf-row">'+
+    jfField("joinAge","السن","",'<input id="joinAge" type="number" inputmode="numeric" min="4" max="100" placeholder="مثال: ٢٢ سنة">')+
+    jfField("joinGender","الجنس","",'<select id="joinGender"><option value="male">ذكر</option><option value="female">أنثى</option></select>')+
+   '</div><div class="jf-row">'+
+    jfField("joinCountry","البلد","",'<input id="joinCountry" type="text" placeholder="السعودية">')+
+    jfField("joinCity","المدينة","",'<input id="joinCity" type="text" placeholder="'+esc(c&&c.name?c.name:"المدينة")+'">')+
+   '</div>'+
+   jfField("joinMemorized","مقدار الحفظ الحالي","book",'<select id="joinMemorized"><option value="">اختر مقدار حفظك</option><option>لا أحفظ بعد</option><option>جزء عمّ أو أقل</option><option>من جزء إلى ٥ أجزاء</option><option>من ٦ إلى ١٠ أجزاء</option><option>من ١١ إلى ٢٠ جزءًا</option><option>أكثر من ٢٠ جزءًا</option><option>القرآن كاملًا</option></select>')+
+   jfField("joinStart","من أين تريد أن تبدأ؟","flag",'<input id="joinStart" type="text" placeholder="حدد السورة أو الجزء المطلوب البدء به">')+
+   jfField("joinGoal","هدفك","target",'<input id="joinGoal" type="text" placeholder="مثال: ختم القرآن في سنتين">')+
+   '<div class="jf-f"><span>الأيام والأوقات المتاحة</span>'+
+    jfChips("days",["السبت","الأحد","الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة"],true)+
+    jfChips("period",["الفترة الصباحية","بعد العصر","الفترة المسائية","بعد العشاء"],true)+
+    '<input id="joinTimes" type="hidden"></div>'+
+   jfField("joinContact","وسيلة التواصل","phone",'<input id="joinContact" type="text" placeholder="رقم واتساب أو بريد">')+
+   '<div class="jf-f"><span>هل حفظت قبلًا مع معلم؟</span>'+
+    '<div class="jf-seg"><button type="button" aria-pressed="true" onclick="zadiJoinSeg(this,\'no\')">لا</button><button type="button" aria-pressed="false" onclick="zadiJoinSeg(this,\'yes\')">نعم</button></div>'+
+    '<input id="joinHadTeacher" type="hidden" value="no"></div>'+
+   '<label class="jf-f" for="joinNote"><span>ملاحظة للمعلم <small>(اختياري)</small></span><textarea id="joinNote" rows="3" placeholder="أي شيء تحب أن يعرفه معلمك"></textarea></label>'+
+  '</div>'+
+  '<button class="jf-cta" id="jfNext" onclick="zadiJoinNext()">التالي</button>'+
+  '<button class="jf-cta" id="jfSend" hidden onclick="zadiSubmitJoin()">إرسال الطلب</button>'+
+  '<p class="jf-foot">التطبيق مجاني بالكامل • يراجع المعلمون طلبك ويصلك الرد داخل التطبيق</p>';
+}
+window.zadiJoinChip=function(b){
+ var box=b.parentNode,multi=box.getAttribute("data-multi");
+ if(!multi)box.querySelectorAll(".jf-chip").forEach(function(x){if(x!==b)x.setAttribute("aria-pressed","false");});
+ b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")==="true"?"false":"true");
+ var pick=function(g){return Array.prototype.map.call(document.querySelectorAll('.jf-chips[data-group="'+g+'"] .jf-chip[aria-pressed="true"]'),function(x){return x.textContent;});};
+ var d=pick("days"),p=pick("period");
+ document.getElementById("joinTimes").value=[d.join("، "),p.join("، ")].filter(Boolean).join(" — ");
+};
+window.zadiJoinSeg=function(b,v){
+ b.parentNode.querySelectorAll("button").forEach(function(x){x.setAttribute("aria-pressed",x===b?"true":"false");});
+ document.getElementById("joinHadTeacher").value=v;
+};
+function zadiJoinStep(n){
+ document.getElementById("jfStep1").hidden=n!==1;document.getElementById("jfStep2").hidden=n!==2;
+ document.getElementById("jfNext").hidden=n!==1;document.getElementById("jfSend").hidden=n!==2;
+ document.getElementById("jfBar2").className=n===2?"on":"";
+ document.getElementById("jfStepLab").textContent=n===2?"الخطوة ٢ من ٢ • بيانات الطالب والحفظ":"الخطوة ١ من ٢ • بيانات الحساب";
+ authMsg("");var top=document.querySelector("#auth-join .jf-bar");if(top&&top.scrollIntoView)top.scrollIntoView({block:"start"});
+}
+window.zadiJoinNext=function(){
+ var v=function(id){return document.getElementById(id).value.trim();};
+ if(!v("joinName")){authMsg("اكتب اسمك الكامل.");return;}
+ if(!/^\S+@\S+\.\S+$/.test(v("joinEmail"))){authMsg("اكتب بريدًا إلكترونيًا صحيحًا.");return;}
+ if(document.getElementById("joinPass").value.length<6){authMsg("كلمة السر ٦ أحرف على الأقل.");return;}
+ zadiJoinStep(2);
+};
+window.zadiJoinBack=function(){
+ var s2=document.getElementById("jfStep2");
+ if(s2&&!s2.hidden)zadiJoinStep(1);else zadiGuest();
+};
 window.zadiSubmitJoin=async function(){
  function v(id){var e=document.getElementById(id);return e?e.value.trim():"";}
  var data={full_name:v("joinName"),email:v("joinEmail"),password:v("joinPass"),
