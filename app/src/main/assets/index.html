@@ -1547,6 +1547,62 @@ body.dark,body.dark #zadiGuest{background:#0A2423}
   background:var(--due-bg);color:var(--orange-ink);flex:none}
 .text-link{background:none;color:var(--petrol2);font-weight:700;padding:6px 0}
 
+
+/* ===== الرئيسية (مطابقة الصورة المرجعية) ===== */
+#zadiPage .hm-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:2px 2px 16px}
+.hm-brand{display:flex;align-items:center;gap:10px;min-width:0}
+.hm-brand img{width:44px;height:44px;object-fit:contain;border-radius:12px;flex:none}
+.hm-brand b{display:block;font-size:24px;font-weight:700;color:var(--petrol);line-height:1.3}
+.hm-brand small{display:block;font-size:13px;color:var(--muted);font-weight:500}
+.hm-acts{display:flex;gap:4px;flex:none}
+.hm-acts button{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;background:none;color:var(--petrol)}
+.hm-acts button:active{background:var(--soft)}
+.hm-acts svg{width:24px;height:24px}
+.hm-prayer{background:linear-gradient(155deg,var(--petrol2),var(--petrol) 75%);color:#fff;border-radius:22px;
+  padding:18px 20px 16px;box-shadow:0 14px 32px rgba(3,64,62,.22);position:relative;overflow:hidden}
+.hm-prayer::after{content:"";position:absolute;inset:-60px -40px auto auto;width:200px;height:200px;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,255,255,.10),transparent 65%);pointer-events:none}
+.hm-prayer-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hm-prayer-top b{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:700}
+.hm-prayer-top span{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--on-petrol)}
+.hm-prayer-top svg{width:18px;height:18px}
+.hm-prayer-top span svg{width:15px;height:15px}
+.hm-count{text-align:center;font-size:46px;font-weight:700;line-height:1.25;margin:14px 0 2px;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.hm-count-sub{text-align:center;font-size:13.5px;color:var(--on-petrol)}
+.hm-track{height:6px;border-radius:99px;background:rgba(255,255,255,.18);margin-top:18px;overflow:hidden}
+.hm-track i{display:block;height:100%;border-radius:99px;background:linear-gradient(270deg,rgba(255,255,255,.55),#fff);transition:width .6s var(--ease)}
+.hm-track-lab{display:flex;justify-content:space-between;margin-top:8px;font-size:12.5px;color:var(--on-petrol)}
+.hm-join{width:100%;margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:start;
+  background:var(--orange);color:#fff;border-radius:18px;padding:15px 16px;box-shadow:0 10px 24px rgba(254,122,8,.25)}
+.hm-join:active{transform:scale(.985)}
+.hm-join b{display:block;font-size:14.5px;font-weight:700;line-height:1.55}
+.hm-join small{display:block;font-size:12.5px;color:#FFE9D2;margin-top:1px}
+.hm-join em{font-style:normal;flex:none;background:#fff;color:var(--orange-ink);font-weight:700;font-size:13.5px;border-radius:99px;padding:8px 14px}
+.hm-card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:16px 18px;margin-top:14px;box-shadow:var(--shadow)}
+.hm-ayah-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.hm-ayah-head b{display:flex;align-items:center;gap:7px;font-size:17px;font-weight:700;color:var(--petrol)}
+.hm-ayah-head svg{width:20px;height:20px}
+.hm-ayah-head span{font-size:12.5px;color:var(--muted)}
+.hm-ayah-text{margin:12px 0 4px;min-height:48px;color:var(--ink);font-size:14px}
+.hm-ayah-text .zadi-ayah-text{display:block;font-size:23px;line-height:2.05;text-align:center}
+.hm-ayah-foot{display:flex;justify-content:space-between;border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.hm-ayah-foot button{display:flex;align-items:center;gap:6px;background:none;color:var(--muted);font-size:13.5px;font-weight:600;padding:6px 4px}
+.hm-ayah-foot button:not(:disabled){color:var(--petrol2)}
+.hm-ayah-foot button:disabled{opacity:.55}
+.hm-ayah-foot svg{width:18px;height:18px}
+.hm-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:14px}
+.hm-tile{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px 10px 16px;display:flex;flex-direction:column;
+  align-items:center;gap:10px;box-shadow:var(--shadow);color:var(--petrol)}
+.hm-tile:active{transform:scale(.97)}
+.hm-tile span{width:56px;height:56px;border-radius:50%;background:var(--ok-bg);display:grid;place-items:center}
+.hm-tile svg{width:28px;height:28px}
+.hm-tile b{font-size:16px;font-weight:700}
+.hm-card-t{font-size:16px;font-weight:700;color:var(--petrol)}
+.hm-card-p{line-height:2;margin:8px 0 0;color:var(--ink)}
+body.dark .hm-card,body.dark .hm-tile{background:#173037;border-color:#24434a}
+body.dark .hm-brand b,body.dark .hm-ayah-head b,body.dark .hm-tile,body.dark .hm-card-t,body.dark .hm-acts button{color:#eef3ec}
+body.dark .hm-tile span{background:#1d3a40}
+body.dark .hm-card-p,body.dark .hm-ayah-text{color:#d7e3e0}
 </style>
 </head>
 <body>
@@ -10172,9 +10228,9 @@ function zadiNextPrayer(){
  if(c.tz){var tp=zadiTzParts(now,c.tz);nowH=tp.hour+tp.minute/60+tp.second/3600;}
  else nowH=now.getHours()+now.getMinutes()/60+now.getSeconds()/3600;
  for(var i=0;i<times.length;i++){var p=times[i];
-  if(p.id!=="sunrise"&&p.t!=null&&p.t>nowH)return {prayer:p,times:times,inMin:Math.round((p.t-nowH)*60),tomorrow:false};}
+  if(p.id!=="sunrise"&&p.t!=null&&p.t>nowH)return {prayer:p,times:times,inMin:Math.round((p.t-nowH)*60),inSec:Math.max(0,Math.round((p.t-nowH)*3600)),tomorrow:false,nextIdx:i};}
  var tm=new Date(now.getTime()+864e5),tt=zadiPrayerTimes(tm,c.lat,c.lng,c.tz);
- return {prayer:tt[0],times:times,inMin:Math.round((24-nowH+tt[0].t)*60),tomorrow:true};
+ return {prayer:tt[0],times:times,inMin:Math.round((24-nowH+tt[0].t)*60),inSec:Math.max(0,Math.round((24-nowH+tt[0].t)*3600)),tomorrow:true,nextIdx:0};
 }
 function zadiQiblaBearing(lat,lng){
  var D=Math.PI/180,kaabaLat=21.4225*D,kaabaLng=39.8262*D,phi=lat*D,dl=(39.8262-lng)*D;
@@ -10207,7 +10263,7 @@ window.zadiGo=function(page){
  var nav=document.getElementById("zadiNav");
  nav.innerHTML=ZADI_NAV.map(function(n){
   return '<button class="'+(page===n[0]||(n[0]==="more"&&["tasbih","prayer","qibla","khatma","kids","report","settings"].indexOf(page)>=0)?"on":"")+
-   '" onclick="zadiGo(\''+n[0]+'\')">'+navIcon(n[0]==="join"?"students":n[0]==="more"?"settings":n[0])+'<span>'+n[1]+'</span></button>';}).join("");
+   '" onclick="zadiGo(\''+n[0]+'\')">'+(n[0]==="join"?hmIcon("headphones"):n[0]==="more"?hmIcon("dots"):n[0]==="adhkar"?hmIcon("beads"):navIcon(n[0]))+'<span>'+n[1]+'</span></button>';}).join("");
  var el=document.getElementById("zadiPage");
  var html="";
  if(page==="home")html=zadiHome();
@@ -10234,7 +10290,7 @@ window.zadiGo=function(page){
   if(page==="mushaf")zadiBindPageSwipe(el);
  }
  if(page==="mushaf"&&!zadiState.data&&!zadiState.loading)zadiLoadMushaf(zadiState.mushafPage);
- if(page==="home")zadiFillDayAyah();
+ if(page==="home"){zadiFillDayAyah();zadiStartHomeTick();}
  if(page==="qibla")zadiStartCompass();
 };
 function zadiHeader(title,sub){
@@ -10247,31 +10303,77 @@ function zadiJoinCard(){
   '<p>انضم إلى حلقات التحفيظ المباشرة وتابع خطة حفظك مع معلمك خطوة بخطوة.</p>'+
   '<button class="btn" onclick="zadiGo(\'join\')">ابدأ الآن ←</button></div>';
 }
+var HM_IC={
+ user:'<circle cx="12" cy="12" r="10"/><circle cx="12" cy="10" r="3"/><path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662"/>',
+ bell:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+ clock:'<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+ pin:'<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+ book:'<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+ moon:'<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4"/><path d="M21 5h-4"/>',
+ compass:'<circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>',
+ beads:'<circle cx="12" cy="4.5" r="1.6"/><circle cx="17.3" cy="6.7" r="1.6"/><circle cx="19.5" cy="12" r="1.6"/><circle cx="17.3" cy="17.3" r="1.6"/><circle cx="6.7" cy="17.3" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="6.7" cy="6.7" r="1.6"/><path d="M12 19v3"/>',
+ dots:'<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+ headphones:'<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>'
+};
+function hmIcon(k){return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(HM_IC[k]||"")+'</svg>';}
+function zadiHijriToday(){
+ try{return new Intl.DateTimeFormat("ar-SA-u-ca-islamic-umalqura-nu-arab",{weekday:"long",day:"numeric",month:"long",timeZone:zadiCity().tz||undefined}).format(new Date());}
+ catch(e){return "";}
+}
+function zadiClock(sec){
+ sec=Math.max(0,sec|0);var h=Math.floor(sec/3600),m=Math.floor(sec%3600/60),x=sec%60;
+ var p=function(n){return ar(n<10?"0"+n:n);};return p(h)+":"+p(m)+":"+p(x);
+}
+/* شريط الصلاة: السابقة يمينًا، القادمة في المنتصف، التي بعدها يسارًا */
+function zadiPrayerSpan(np){
+ var list=np.times.filter(function(x){return x.id!=="sunrise"&&x.t!=null;});
+ var nextId=np.prayer.id,i=-1;
+ for(var k=0;k<list.length;k++)if(list[k].id===nextId)i=k;
+ var prev=i>0?list[i-1]:list[list.length-1],after=list[(i+1)%list.length];
+ var spanH=np.tomorrow||i<=0?(24-prev.t+np.prayer.t):(np.prayer.t-prev.t);
+ var done=Math.max(0,Math.min(1,1-(np.inSec/3600)/Math.max(.5,spanH)));
+ return {prev:prev,after:after,pct:Math.round(done*50)};
+}
 function zadiHome(){
- var np=zadiNextPrayer(),c=zadiCity(),streak=zadiStreak();
- var h=Math.floor(np.inMin/60),m=np.inMin%60;
- var countdown=(h?ar(h)+" ساعة و":"")+ar(m)+" دقيقة";
+ var np=zadiNextPrayer(),c=zadiCity(),sp=zadiPrayerSpan(np);
  var dhikrDay=ZADI_ADHKAR[0].items[(new Date().getDate())%ZADI_ADHKAR[0].items.length][0];
- var last=zadiState.mushafPage;
- var totalMin=Math.max(1,np.inMin),prevT=null;
- np.times.forEach(function(x){if(x.t!=null&&x.t<np.prayer.t)prevT=x;});
- var spanMin=prevT?Math.max(30,(np.prayer.t-prevT.t)*60):360;
- var prog=Math.max(3,Math.min(100,Math.round((1-totalMin/spanMin)*100)));
- return zadiHeader("رفيق","مصحفك وأذكارك وحلقتك في مكان واحد")+
-  '<div class="hero"><div class="lab">صلاة '+esc(np.prayer.name)+' · '+esc(c.name)+'</div>'+
-  '<div class="hero-count">'+ar(h)+':'+(m<10?'٠':'')+ar(m)+'<small> ساعة:دقيقة متبقية للأذان · '+zadiFmtTime(np.prayer.t)+(np.tomorrow?' غدًا':'')+'</small></div>'+
-  '<div class="hero-prog"><i style="width:'+prog+'%"></i></div>'+
-  '<div class="hero-prog-lab"><span>'+(prevT?esc(prevT.name):'')+'</span><span>'+esc(np.prayer.name)+'</span></div></div>'+
-  zadiJoinCard()+
-  '<div class="card"><div class="sec" style="margin:0"><h2>آية اليوم</h2><span>من المصحف</span></div><div id="zadiDayAyah" class="zadi-day-ayah">جارٍ التحميل من المصحف…</div></div>'+
-  '<div class="row2">'+
-  '<button class="zadi-tile" onclick="zadiGo(\'mushaf\')"><span class="zadi-ic">'+navIcon("mushaf")+'</span><b>المصحف</b><small>آخر موضع: صفحة '+ar(last)+' · أكمل القراءة</small></button>'+
-  '<button class="zadi-tile" onclick="zadiGo(\'adhkar\')"><span class="zadi-ic orange">'+navIcon("adhkar")+'</span><b>الأذكار</b><small>صباح ومساء وبعد الصلاة</small></button>'+
-  '<button class="zadi-tile" onclick="zadiGo(\'tasbih\')"><span class="zadi-ic orange">'+cardIcon("target")+'</span><b>السبحة</b><small>عدّاد ذكر بسيط</small></button>'+
-  '<button class="zadi-tile" onclick="zadiGo(\'qibla\')"><span class="zadi-ic">'+cardIcon("target")+'</span><b>القبلة</b><small>اتجاه الكعبة من '+esc(c.name)+'</small></button></div>'+
-  '<div class="card"><b style="color:var(--petrol)">ذكر اليوم</b><p style="line-height:2;margin:8px 0 0">'+esc(dhikrDay)+'</p></div>'+
-  '<div class="card"><b style="color:var(--petrol)">وردك اليوم</b><p style="line-height:2;margin:8px 0 0">اقرأ وجهًا واحدًا من المصحف وأذكار الصباح أو المساء. سلسلة أيامك: <b>'+ar(streak)+'</b> يوم.</p>'+
-  '<button class="btn petrol" onclick="zadiGo(\'mushaf\')">ابدأ ورد اليوم</button></div>';
+ var streak=zadiStreak();
+ return '<header class="hm-head">'+
+   '<div class="hm-brand"><img src="zadi-logo.png" alt=""><div><b>رفيق</b><small>'+esc(zadiHijriToday())+'</small></div></div>'+
+   '<div class="hm-acts"><button aria-label="تنبيهات الصلاة" onclick="zadiGo(\'prayer\')">'+hmIcon("bell")+'</button>'+
+   '<button aria-label="حسابي" onclick="zadiExitGuest()">'+hmIcon("user")+'</button></div></header>'+
+  '<section class="hm-prayer" aria-label="الصلاة القادمة">'+
+   '<div class="hm-prayer-top"><b>'+hmIcon("clock")+'صلاة '+esc(np.prayer.name)+'</b><span>'+hmIcon("pin")+esc(c.name)+'</span></div>'+
+   '<div class="hm-count" id="hmCount" dir="ltr">'+zadiClock(np.inSec)+'</div>'+
+   '<div class="hm-count-sub">المتبقي للأذان • '+esc(np.prayer.name)+' '+zadiFmtTime(np.prayer.t)+(np.tomorrow?' غدًا':'')+'</div>'+
+   '<div class="hm-track"><i id="hmTrack" style="width:'+sp.pct+'%"></i></div>'+
+   '<div class="hm-track-lab"><span>'+esc(sp.prev.name)+'</span><span>'+esc(np.prayer.name)+'</span><span>'+esc(sp.after.name)+'</span></div>'+
+  '</section>'+
+  '<button class="hm-join" onclick="zadiGo(\'join\')"><span><b>تحفظ وحدك؟ خلِّ معلمًا يسمعك ويتابعك</b><small>جلسات تسميع مباشرة مجانية بالكامل</small></span><em>ابدأ الآن ←</em></button>'+
+  '<section class="hm-card hm-ayah"><div class="hm-ayah-head"><b>'+hmIcon("book")+'آية اليوم</b><span id="hmAyahRef"></span></div>'+
+   '<div id="zadiDayAyah" class="hm-ayah-text">جارٍ التحميل من المصحف…</div>'+
+   '<div class="hm-ayah-foot"><button id="hmAyahRead" disabled>'+hmIcon("book")+'قراءة</button><button id="hmAyahListen" disabled>'+hmIcon("headphones")+'استماع</button></div></section>'+
+  '<div class="hm-grid">'+
+   '<button class="hm-tile" onclick="zadiGo(\'mushaf\')"><span>'+hmIcon("book")+'</span><b>المصحف</b></button>'+
+   '<button class="hm-tile" onclick="zadiGo(\'adhkar\')"><span>'+hmIcon("moon")+'</span><b>الأذكار</b></button>'+
+   '<button class="hm-tile" onclick="zadiGo(\'tasbih\')"><span>'+hmIcon("beads")+'</span><b>السبحة</b></button>'+
+   '<button class="hm-tile" onclick="zadiGo(\'qibla\')"><span>'+hmIcon("compass")+'</span><b>القبلة</b></button></div>'+
+  '<section class="hm-card"><div class="hm-card-t">ذكر اليوم</div><p class="hm-card-p">'+esc(dhikrDay)+'</p></section>'+
+  '<section class="hm-card"><div class="hm-card-t">وردك اليوم</div><p class="hm-card-p">اقرأ وجهًا واحدًا من المصحف وأذكار الصباح أو المساء. سلسلة أيامك: <b>'+ar(streak)+'</b> يوم.</p>'+
+   '<button class="btn petrol" onclick="zadiGo(\'mushaf\')">ابدأ ورد اليوم</button></section>';
+}
+/* عدّاد الثواني في الرئيسية */
+var zadiHomeTick=null;
+function zadiStartHomeTick(){
+ if(zadiHomeTick)clearInterval(zadiHomeTick);
+ zadiHomeTick=setInterval(function(){
+  var el=document.getElementById("hmCount");
+  if(!el||zadiState.page!=="home"){clearInterval(zadiHomeTick);zadiHomeTick=null;return;}
+  var np=zadiNextPrayer();
+  if(np.inSec<=0){zadiGo("home");return;}
+  el.textContent=zadiClock(np.inSec);
+  var tr=document.getElementById("hmTrack");if(tr)tr.style.width=zadiPrayerSpan(np).pct+"%";
+ },1000);
 }
 async function zadiFillDayAyah(){
  var el=document.getElementById("zadiDayAyah");if(!el)return;
@@ -10286,9 +10388,12 @@ async function zadiFillDayAyah(){
    if(w.type==="word"&&w.verse_key===vk)verified.push(w.text);});});
   if(verified.join(" ")!==ayahs[vk].join(" ")){el.textContent="تعذر التحقق من آية اليوم.";return;}
   var surah=(data.surahs||[]).filter(function(s){return s.id===+parts[0];})[0];
-  el.innerHTML='<span class="zadi-ayah-text">'+esc(ayahs[vk].join(" "))+'</span>'+
-   '<small>سورة '+esc(surah?surah.name_arabic:"")+' · آية '+ar(parts[1])+' · صفحة '+ar(page)+'</small>'+
-   '<button class="btn ghost" onclick="zadiOpenPage('+page+')">افتحها في المصحف</button>';
+  el.innerHTML='<span class="zadi-ayah-text">'+esc(ayahs[vk].join(" "))+'</span>';
+  var ref=document.getElementById("hmAyahRef");
+  if(ref)ref.textContent="سورة "+(surah?surah.name_arabic:"")+" · آية "+ar(parts[1]);
+  var rd=document.getElementById("hmAyahRead"),ls=document.getElementById("hmAyahListen");
+  if(rd){rd.disabled=false;rd.onclick=function(){zadiOpenPage(page);};}
+  if(ls){ls.disabled=false;ls.onclick=function(){playQueue([ayahAudioUrl(+parts[0],+parts[1])],1);};}
  }catch(e){el.textContent="تعذر تحميل آية اليوم من المصحف داخل التطبيق.";}
 }
 window.zadiOpenPage=function(p){zadiState.mushafPage=p;zadiState.data=null;zadiGo("mushaf");};
