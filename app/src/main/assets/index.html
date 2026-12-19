@@ -1749,6 +1749,13 @@ body.dark .mr-login{color:#eef3ec;border-color:#24434a}
 body.dark .td-stat,body.dark .td-req,body.dark .td-st{background:#173037;border-color:#24434a}
 body.dark .td-stat span,body.dark .td-stat b,body.dark .td-req-who b,body.dark .td-st-top b,body.dark .td-sec h2,body.dark #realPage .rtb-mid h1,body.dark .td-req-top{color:#eef3ec}
 body.dark .td-decline{background:transparent;border-color:#24434a;color:#cfe3e0}
+
+/* ===== أداة مفتوحة من الحساب ===== */
+body.tool-from-real #zadiNav{display:none!important}
+.tool-back{display:flex;align-items:center;gap:4px;background:none;color:var(--petrol);font-weight:700;font-size:14.5px;padding:4px 0 12px}
+.tool-back svg{width:20px;height:20px;transform:scaleX(-1)}
+#realPage .mr-group{margin-bottom:14px}
+#realPage .mr-ver{text-align:center;color:var(--faint);font-size:13px;margin:6px 0 0}
 </style>
 </head>
 <body>
@@ -10203,8 +10210,62 @@ function focusToggleHtml(){
 }
 
 /* ===== real shell ===== */
-var NAV_STUDENT=[["home","الرئيسية"],["plans","خططي"],["mushaf","المصحف"],["adhkar","الأذكار"],["halaqat","حلقتي"],["report","تقاريري"],["settings","الإعدادات"]];
-var NAV_TEACHER=[["dash","اللوحة"],["students","الطلاب"],["joinrequests","طلبات الانضمام"],["halaqat","الحلقات"],["newplan","خطة جديدة"],["mushaf","المصحف"],["settings","الإعدادات"]];
+var NAV_STUDENT=[["home","الرئيسية"],["mushaf","المصحف"],["adhkar","الأذكار"],["halaqat","حلقتي"],["more","المزيد"]];
+var NAV_TEACHER=[["dash","الرئيسية"],["halaqat","الحلقات"],["students","طلابي"],["joinrequests","الطلبات"],["more","المزيد"]];
+var NAV_ADMIN=[["dash","الرئيسية"],["students","الإدارة"],["joinrequests","الطلبات"],["halaqat","الحلقات"],["more","المزيد"]];
+/* الصفحات التي تُفتح من «المزيد» تُبقي تبويبه نشطًا */
+var MORE_PAGES=["plans","plan","planedit","report","rewards","notifications","settings","about","newplan","mutashabihat"];
+function realNavIcon(k){
+  return k==="mushaf"?hmIcon("book"):k==="adhkar"?hmIcon("heart"):k==="halaqat"?hmIcon("users"):k==="more"?hmIcon("menu")
+    :k==="joinrequests"?hmIcon("inbox"):k==="students"?hmIcon("cap"):k==="dash"?navIcon("home"):navIcon(k);
+}
+function realNavOn(page,k,isStudent){
+  if(page===k)return true;
+  if(k==="home")return ["selfreview","errors","result"].indexOf(page)>=0;
+  if(k==="students")return page==="student"||page==="studentreport"||((page==="plan"||page==="planedit")&&planDetail.back==="student");
+  if(k==="more"){
+    if((page==="plan"||page==="planedit")&&planDetail.back==="student")return false;
+    if(page==="mushaf"&&!isStudent)return true;
+    return MORE_PAGES.indexOf(page)>=0;
+  }
+  return false;
+}
+/* «المزيد» للمسجلين: صفحات الحساب + أدوات المسلم اليومية من طبقة الضيف */
+function realMorePage(){
+  var st=profile.role==="student";
+  var row=function(go,icon,title,badge){
+    return '<button class="mr-row" onclick="'+go+'"><span class="mr-ic">'+icon+'</span><b>'+title+'</b>'+(badge?'<em class="mr-badge">'+badge+'</em>':'')+'<i class="mr-chev">'+hmIcon("chev")+'</i></button>';
+  };
+  var unread=(cache.notifications||[]).filter(function(n){return !n.read_at;}).length;
+  var mine=st
+    ?row("realGo('plans')",navIcon("plans"),"خططي")+row("realGo('report')",hmIcon("calchart"),"تقاريري")+
+      row("realGo('rewards')",navIcon("rewards"),"مكافآتي")+row("realGo('mutashabihat')",hmIcon("file"),"المتشابهات")
+    :row("realGo('newplan')",navIcon("newplan"),"خطة جديدة")+row("realGo('mushaf')",hmIcon("book"),"المصحف");
+  return realTitleBar("المزيد",st?"خططك وأدواتك اليومية":"أدوات المعلم والتطبيق")+
+    '<section class="mr-group">'+mine+row("realGo('notifications')",hmIcon("bell"),"الإشعارات",unread?ar(unread)+" جديد":"")+'</section>'+
+    '<section class="mr-group">'+
+      row("realOpenTool('tasbih')",hmIcon("beads"),"السبحة")+row("realOpenTool('prayer')",hmIcon("clock"),"مواقيت الصلاة")+
+      row("realOpenTool('qibla')",hmIcon("compass"),"اتجاه القبلة")+row("realOpenTool('khatma')",hmIcon("users"),"الختمة الجماعية")+
+      (st?row("realOpenTool('kids')",hmIcon("smile"),"وضع الأطفال"):"")+
+      (st?"":row("realOpenTool('adhkar')",hmIcon("heart"),"الأذكار"))+
+    '</section>'+
+    '<section class="mr-group">'+row("realGo('settings')",hmIcon("gear"),"الإعدادات")+row("realGo('about')",hmIcon("file"),"عن التطبيق والتراخيص")+'</section>'+
+    '<p class="mr-ver">رفيق • الإصدار '+ar("3.4.0")+'</p>';
+}
+/* فتح أداة من طبقة الضيف (السبحة، المواقيت…) للمستخدم المسجل مع زر رجوع */
+window.realOpenTool=function(page){
+  zadiEnsureDom();
+  document.getElementById("realUI").style.display="none";
+  document.getElementById("zadiGuest").style.display="flex";
+  document.body.classList.add("tool-from-real");
+  zadiGo(page);zadiStartPrayerWatch();
+};
+window.realCloseTool=function(){
+  document.body.classList.remove("tool-from-real");
+  document.getElementById("zadiGuest").style.display="none";
+  document.getElementById("realUI").style.display="flex";
+  realGo("more");
+};
 function renderReal(page,keepScroll,forceAnim){
   /* تحديث داخل نفس الشاشة (ضغطة زر/تبويب/تعليم كلمة) لا يعيد مؤثر دخول
      الصفحة ولا يحرّك الشاشة كلها ولا يفقد موضع التمرير؛ مؤثر الدخول عند
@@ -10215,7 +10276,7 @@ function renderReal(page,keepScroll,forceAnim){
   liveFormDirty=false;
   window.__rattelPage=page;
   var isStudent=profile.role==="student";
-  var nav=isStudent?NAV_STUDENT:NAV_TEACHER;
+  var nav=isStudent?NAV_STUDENT:profile.role==="admin"?NAV_ADMIN:NAV_TEACHER;
   var html;
   if(page==="mushaf")html=mushafPage();
   else if(page==="notifications")html=notificationsPage();
@@ -10235,6 +10296,7 @@ function renderReal(page,keepScroll,forceAnim){
   else if(page==="studentreport")html=teacherStudentReport();
   else if(page==="plan")html=planDetailPage();
   else if(page==="planedit")html=planEditPage();
+  else if(page==="more")html=realMorePage();
   else if(isStudent){
     html=page==="plans"?studentPlans():page==="adhkar"?studentAdhkar():
          page==="report"?studentReport():
@@ -10247,26 +10309,22 @@ function renderReal(page,keepScroll,forceAnim){
     '<div class="foot">صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div>';
   fillHeroMushaf();
   var navEl=document.getElementById("realNav");
-  var navKey=isStudent?"student":"teacher";
+  var navKey=isStudent?"student":profile.role;
   if(navEl.dataset.built!==navKey){
   navEl.dataset.built=navKey;
   navEl.innerHTML='<span class="nav-ind"></span>'+nav.map(function(n){
-    var navOn=page===n[0]||((page==="selfreview"||page==="errors")&&n[0]==="home")||((page==="student"||page==="studentreport")&&n[0]==="students")||
-      ((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")));
-    return '<button data-nav="'+n[0]+'" class="'+(navOn?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+navIcon(n[0])+'<span>'+n[1]+'</span></button>';
+    return '<button data-nav="'+n[0]+'" class="'+(realNavOn(page,n[0],isStudent)?"on":"")+'" onclick="realGo(\''+n[0]+'\')">'+realNavIcon(n[0])+'<span>'+n[1]+'</span></button>';
   }).join("");
   }else{
     navEl.querySelectorAll("button[data-nav]").forEach(function(b){
-      var n0=b.getAttribute("data-nav");
-      var navOn=page===n0||((page==="selfreview"||page==="errors")&&n0==="home")||(page==="result"&&n0==="home")||((page==="student"||page==="studentreport")&&n0==="students")||
-        ((page==="plan"||page==="planedit")&&(n0==="plans"||(n0==="students"&&planDetail.back==="student")));
-      b.classList.toggle("on",!!navOn);
+      b.classList.toggle("on",realNavOn(page,b.getAttribute("data-nav"),isStudent));
     });
   }
   requestAnimationFrame(function(){
     var ind=navEl.querySelector(".nav-ind");
-    var activeIdx=0; nav.forEach(function(n,i){ if(n[0]===page||((page==="selfreview"||page==="errors")&&n[0]==="home")||((page==="student"||page==="studentreport")&&n[0]==="students")||((page==="plan"||page==="planedit")&&(n[0]==="plans"||(n[0]==="students"&&planDetail.back==="student")))) activeIdx=i; });
-    if(ind){ind.style.width="calc((100% - 12px - "+((nav.length-1)*2)+"px) / "+nav.length+")";
+    var activeIdx=-1; nav.forEach(function(n,i){ if(activeIdx<0&&realNavOn(page,n[0],isStudent))activeIdx=i; });
+    if(ind){ind.style.opacity=activeIdx<0?"0":"1";if(activeIdx<0)activeIdx=0;
+      ind.style.width="calc((100% - 12px - "+((nav.length-1)*2)+"px) / "+nav.length+")";
       ind.style.transform="translateX(calc("+((nav.length-1-activeIdx))+" * (100% + 2px)))";}
   });
   justRevealedAyahs=[]; /* حركة الآية مرة واحدة عند إظهارها فقط */
@@ -10466,6 +10524,7 @@ window.zadiGo=function(page){
  if(guest)guest.classList.toggle("reader-on",immersive);
  if(immersive){el.innerHTML=zadiReaderHtml();zadiBindReader();}
  else{
+  if(document.body.classList.contains("tool-from-real"))html='<button class="tool-back" onclick="realCloseTool()">'+hmIcon("chev")+'رجوع إلى حسابي</button>'+html;
   el.innerHTML='<div class="wrap zadi-wrap'+(zadiState.kids?" zadi-kids":"")+'">'+html+
    '<div class="foot">رفيق — مجاني بالكامل، صدقة جارية<br>صدقة جارية عن نفسي ووالديّ وزوجتي وأولادي وأخي وأخواتي</div></div>';
   el.scrollTop=0;
@@ -10496,6 +10555,8 @@ var HM_IC={
  beads:'<circle cx="12" cy="4.5" r="1.6"/><circle cx="17.3" cy="6.7" r="1.6"/><circle cx="19.5" cy="12" r="1.6"/><circle cx="17.3" cy="17.3" r="1.6"/><circle cx="6.7" cy="17.3" r="1.6"/><circle cx="4.5" cy="12" r="1.6"/><circle cx="6.7" cy="6.7" r="1.6"/><path d="M12 19v3"/>',
  phone:'<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
  check:'<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+ cap:'<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+ inbox:'<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
  chev:'<path d="m15 18-6-6 6-6"/>',
  smile:'<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
  calchart:'<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 18v-3"/><path d="M12 18v-5"/><path d="M16 18v-2"/>',
