@@ -1756,6 +1756,58 @@ body.tool-from-real #zadiNav{display:none!important}
 .tool-back svg{width:20px;height:20px;transform:scaleX(-1)}
 #realPage .mr-group{margin-bottom:14px}
 #realPage .mr-ver{text-align:center;color:var(--faint);font-size:13px;margin:6px 0 0}
+
+/* ===== الزجاج السائل (Liquid Glass) =====
+   شفافية عالية + تغبيش قوي مع تشبع، ولمعة على الحافة العليا، وحافة مضيئة
+   رفيعة، وظل ناعم. يعمل على الشريط السفلي وشرائط العنوان والأزرار العائمة. */
+:root{--glass-bg:rgba(255,255,255,.42);--glass-bg-strong:rgba(255,255,255,.6);
+  --glass-edge:rgba(255,255,255,.75);--glass-blur:blur(22px) saturate(1.9) brightness(1.04)}
+#realNav,#zadiNav{background:var(--glass-bg);
+  -webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  border:1px solid rgba(255,255,255,.55);
+  box-shadow:inset 0 1px 0 var(--glass-edge),inset 0 -1px 0 rgba(255,255,255,.22),
+    inset 0 0 0 .5px rgba(3,64,62,.06),0 10px 30px rgba(3,64,62,.14),0 2px 6px rgba(3,64,62,.06);
+  overflow:hidden;isolation:isolate}
+/* لمعة الضوء على النصف العلوي */
+#realNav::before,#zadiNav::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:linear-gradient(180deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,.12) 45%,rgba(255,255,255,0) 60%,rgba(255,255,255,.08) 100%)}
+/* حافة منكسرة: إطار متدرج رفيع */
+#realNav::after,#zadiNav::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;padding:1px;
+  background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(255,255,255,.15) 40%,rgba(255,255,255,.05) 60%,rgba(255,255,255,.7));
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+/* التبويب النشط: فقاعة زجاجية */
+#realNav button.on,#zadiNav button.on{background:rgba(255,255,255,.62);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(3,64,62,.05),0 4px 14px rgba(3,64,62,.12)}
+#realNav button:active,#zadiNav button:active{transform:scale(.94)}
+/* شرائط العنوان: زجاج لاصق أعلى الشاشة عند التمرير */
+#zadiPage .tb,#zadiPage .hm-head,#realPage .tb{position:sticky;top:0;z-index:20;
+  background:rgba(255,248,236,.72);-webkit-backdrop-filter:var(--glass-blur);backdrop-filter:var(--glass-blur);
+  box-shadow:inset 0 -1px 0 rgba(255,255,255,.6),0 1px 0 rgba(3,64,62,.06)}
+#zadiPage .hm-head{margin-inline:-18px;padding:12px 18px 10px}
+#realPage .tb{margin-inline:-18px;padding:12px 18px 10px;border-bottom:0}
+#zadiPage .tb{border-bottom:0}
+/* الأزرار العائمة الدائرية: زجاج صغير */
+.hm-acts button,.tb-left button{background:rgba(255,255,255,.5);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 8px rgba(3,64,62,.08);
+  -webkit-backdrop-filter:blur(12px) saturate(1.6);backdrop-filter:blur(12px) saturate(1.6)}
+/* لمعة زجاجية على البطاقات الملونة (الصلاة والدعوة) */
+.hm-prayer,.hm-join,.jn-hero{box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.08),0 14px 30px rgba(3,64,62,.18)}
+.hm-prayer::before,.jn-hero::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(170deg,rgba(255,255,255,.16),rgba(255,255,255,0) 38%)}
+.hm-join em,.jn-chip{box-shadow:inset 0 1px 0 rgba(255,255,255,.9)}
+/* حاوية الصفحة لا تصير حاوية تمرير حتى يلتصق شريط العنوان */
+#zadiPage .zadi-wrap,#realPage>.wrap{overflow:clip}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  #realNav,#zadiNav{background:rgba(255,255,255,.94)}
+  #zadiPage .tb,#zadiPage .hm-head,#realPage .tb{background:rgba(255,248,236,.96)}}
+body.dark{--glass-bg:rgba(16,44,46,.5);--glass-edge:rgba(255,255,255,.18)}
+body.dark #realNav,body.dark #zadiNav{border-color:rgba(255,255,255,.12)}
+body.dark #realNav::before,body.dark #zadiNav::before{background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,0) 55%)}
+body.dark #realNav button.on,body.dark #zadiNav button.on{background:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.2)}
+body.dark #zadiPage .tb,body.dark #zadiPage .hm-head,body.dark #realPage .tb{background:rgba(12,34,36,.6);box-shadow:inset 0 -1px 0 rgba(255,255,255,.08)}
+body.dark .hm-acts button,body.dark .tb-left button{background:rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.15)}
+@media (prefers-reduced-transparency:reduce){
+  #realNav,#zadiNav{background:rgba(255,255,255,.96);backdrop-filter:none;-webkit-backdrop-filter:none}}
 </style>
 </head>
 <body>
