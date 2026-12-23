@@ -2114,7 +2114,7 @@ body.dark .perm-done{background:#16333a}
 .hm-hero .hm-acts button{color:#fff;background:rgba(255,255,255,.13);width:46px;height:46px}
 .hm-hero .hm-acts svg{width:26px;height:26px}
 .hm-hero .hm-prayer{background:none;box-shadow:none;border-radius:0;padding:4px 2px 0;position:relative;z-index:1}
-.hm-hero .hm-prayer::after{display:none}
+.hm-hero .hm-prayer::before,.hm-hero .hm-prayer::after{display:none}
 .hm-hero .hm-prayer-top b{font-size:20px}
 .hm-hero .hm-prayer-top span{font-size:14.5px;color:#D2E6E8}
 .hm-hero .hm-count{font-size:58px;margin:10px 0 0;display:flex;justify-content:center;direction:ltr;unicode-bidi:isolate}
@@ -2795,7 +2795,7 @@ body.dark .listen-surah-row b{color:#eef3ec}
         </div>
       </div>
       <h2>وردك كل يوم في ثلاث خطط</h2>
-      <p>حفظ جديد، ومراجعة أساسية، ومراجعة بعيدة. الورد التالي يُفتح بعد ما يعتمد معلمك تسميعك، فلا تسبق حفظك ولا تنسى ما حفظت.</p>
+      <p>حفظ جديد، ومراجعة أساسية، ومراجعة بعيدة. الورد التالي يُفتح بعد أن يعتمد معلمك تسميعك، فلا تسبق حفظك ولا تنسى ما حفظت.</p>
     </article>
     <article class="ob-slide">
       <div class="ob-art">
@@ -2814,11 +2814,11 @@ body.dark .listen-surah-row b{color:#eef3ec}
         <div class="art-mushaf">
           <div class="art-line"><span class="art-word">كلمة</span> <span class="art-word">كلمة</span> <span class="art-err">كلمة<em>تردد</em></span> <span class="art-word">كلمة</span></div>
           <div class="art-line dim"><span class="art-word">كلمة</span> <span class="art-word">كلمة</span> <span class="art-word">كلمة</span> <span class="art-word">كلمة</span></div>
-          <div class="art-note"><b>خطأ واحد مفتوح</b>يُعتمد الورد بعد تصحيحه</div>
+          <div class="art-note"><b>خطأ واحد مسجّل</b>يبقى في سجلك لتراجعه</div>
         </div>
       </div>
       <h2>أخطاؤك على الكلمة نفسها</h2>
-      <p>معلمك يعلّم الخطأ على موضعه في المصحف بنوعه: نسيان، أو تردد، أو تبديل، أو تشابه. ترجع له وقت المراجعة حتى يثبت.</p>
+      <p>معلمك يعلّم الخطأ على موضعه في المصحف بنوعه: نسيان، أو تردد، أو تبديل، أو تشابه. تعود إليه وقت المراجعة حتى يثبت حفظك.</p>
     </article>
     <article class="ob-slide">
       <div class="ob-art">
@@ -2996,7 +2996,8 @@ async function sbFetch(path, opts){
       var ok=await refreshSession();
       if(ok) return sbFetch(path,Object.assign({},opts,{noRetry:true}));
     }
-    throw new Error(mapAuthError(msg));
+    var err=new Error(mapAuthError(msg)); err.status=res.status;
+    throw err;
   }
   return data;
 }
@@ -3010,19 +3011,31 @@ function loadSession(){
   try{ session=JSON.parse(localStorage.getItem(SESSION_KEY)||"null"); }catch(e){ session=null; }
   return session;
 }
+/* تعذر تجديد الجلسة مؤقتًا (بلا إنترنت): الحساب يبقى محفوظًا ولا يُسجَّل خروجه */
+var refreshDeferred=false;
 async function refreshSession(){
   if(!session||!session.refresh_token) return false;
   try{
     var data=await sbFetch("/auth/v1/token?grant_type=refresh_token",
       {method:"POST",body:{refresh_token:session.refresh_token},noRetry:true});
+    refreshDeferred=false;
     saveSession(data); return true;
-  }catch(e){ return false; }
+  }catch(e){
+    /* رفض صريح من الخادم فقط يعني جلسة منتهية؛ انقطاع الشبكة أو عطل الخادم مؤقت */
+    var st=e&&e.status;
+    refreshDeferred=!(st===400||st===401||st===403);
+    return false;
+  }
 }
 async function ensureSession(){
   loadSession();
   if(!session) return false;
   if(session.expires_at && session.expires_at < Math.floor(Date.now()/1000)+60){
-    if(!(await refreshSession())){ session=null; try{localStorage.removeItem(SESSION_KEY);}catch(e){} return false; }
+    if(!(await refreshSession())){
+      session=null;
+      if(!refreshDeferred){ try{localStorage.removeItem(SESSION_KEY);}catch(e){} }
+      return false;
+    }
   }
   return true;
 }
@@ -3370,7 +3383,7 @@ async function fetchProfile(){
   return profile;
 }
 window.enterReal=async function(){
-  if(!(await ensureSession())){ showAuth("login"); return; }
+  if(!(await ensureSession())){ showAuth("login"); if(refreshDeferred)waitForNetwork(); return; }
   loading(true);
   try{
     if(!session.user){
@@ -3402,10 +3415,30 @@ window.enterReal=async function(){
     checkForUpdate();
     if(window.maybeShowPermissions)maybeShowPermissions();
   }catch(e){
-    authMsg(netErr(e));
+    if(!realMode&&e&&e.message==="Failed to fetch")waitForNetwork();
+    else authMsg(netErr(e));
   }
   loading(false);
 };
+/* فُتح التطبيق بلا إنترنت وفيه حساب محفوظ: ندخل إليه وحدنا عند عودة الاتصال،
+   ما دام المستخدم على شاشة الدخول ولم يبدأ الكتابة أو يدخل كضيف. */
+var netWaitTimer=null;
+function waitForNetwork(){
+  authMsg("لا يوجد اتصال بالإنترنت. حسابك محفوظ وسيُفتح وحده عند عودة الاتصال، ويمكنك الدخول كضيف الآن.");
+  if(!netWaitTimer)netWaitTimer=setInterval(retrySavedSession,15000);
+}
+async function retrySavedSession(){
+  if(!netWaitTimer)return;
+  var stored=null; try{ stored=localStorage.getItem(SESSION_KEY); }catch(e){}
+  if(realMode||!stored){ clearInterval(netWaitTimer); netWaitTimer=null; return; }
+  var sp=document.getElementById("splash");
+  if(!sp||!sp.classList.contains("active")||getComputedStyle(sp).display==="none")return;
+  if(navigator.onLine===false)return;
+  if([].some.call(sp.querySelectorAll("input"),function(i){return i.offsetParent!==null&&i.type!=="checkbox"&&i.type!=="radio"&&i.value;}))return;
+  clearInterval(netWaitTimer); netWaitTimer=null;
+  await enterReal();
+}
+window.addEventListener("online",function(){ setTimeout(retrySavedSession,800); });
 async function loadRealData(){
   /* بناء نسخة جديدة ثم استبدالها دفعة واحدة حتى لا تفرغ الشاشة إن فشل جلب أثناء التحديث الحي */
   var next={plans:[],wards:[],students:[],notifications:[],adhkar:null,profiles:[],errors:[],rewards:[],liveSessions:[],linkRequests:[],wardCounts:null};
@@ -7842,7 +7875,7 @@ function renderMushafData(data,opts){
         if(opts.blank&&!isRevealed){
           if(opts.onAyahEnd)
             return '<span class="mend mblank-end mend-btn" data-vk="'+esc(w.verse_key||"")+
-              '" title="خلّصت الآية؟ اضغط لإظهارها" role="button" aria-label="إظهار هذه الآية"'+
+              '" title="أتممت الآية؟ اضغط لإظهارها" role="button" aria-label="إظهار هذه الآية"'+
               ' onclick="'+opts.onAyahEnd+'(this)">&nbsp;</span>';
           return '<span class="mend mblank-end" aria-hidden="true" data-vk="'+
             esc(w.verse_key||"")+'">&nbsp;</span>';
@@ -9534,7 +9567,7 @@ function linkTeacherHtml(){
     statusHtml='<p style="line-height:1.95;margin:8px 0;color:var(--muted)">طلبك السابق لم يُقبل. يمكنك إرسال طلب جديد.</p>';
   var canRequest=!latest||latest.status!=="pending";
   return '<div class="card" style="margin-top:0"><b>الارتباط بمعلم</b>'+
-    '<p style="line-height:1.95;margin:8px 0;color:var(--muted)">أنت الآن في وضع «رفيقي» تحفظ بنفسك. اطلب الارتباط بمعلم وسيصل طلبك لمدير النظام ليربطك بمعلم، أو أدخل رمز دعوة أعطاك إياه معلم. في الحالتين لا تفقد خططك وأورادك وأخطائك وتقدمك، ويصبح قرار الاعتماد للمعلم من بعدها.</p>'+
+    '<p style="line-height:1.95;margin:8px 0;color:var(--muted)">أنت الآن تحفظ بنفسك دون معلم. اطلب الارتباط بمعلم وسيصل طلبك لمدير النظام ليربطك بمعلم، أو أدخل رمز دعوة أعطاك إياه معلم. في الحالتين لا تفقد خططك وأورادك وأخطائك وتقدمك، ويصبح قرار الاعتماد للمعلم من بعدها.</p>'+
     statusHtml+
     (canRequest
       ? '<input class="field" id="linkRequestNote" type="text" placeholder="ملاحظة للمدير (اختياري)">'+
@@ -11314,7 +11347,7 @@ function selfRecCardHtml(){
       '<div class="rec-timer" id="selfRecTimer">'+fmtDuration(selfRecElapsedNow())+'</div></div>'+
       '<div class="rec-wave" id="selfRecWave" aria-hidden="true">'+recWaveBars()+'</div>'+
       '<p style="margin:4px 0 0;color:#D2E6E8;line-height:1.8;position:relative;z-index:1">'+
-      "سمّع لنفسك الآن، وكل آية تخلّصها اضغط «خلّصت الآية — أظهرها».</p>"+
+      "سمّع لنفسك الآن، وكلما أتممت آية اضغط «أتممت الآية، أظهرها».</p>"+
       '<div class="rec-actions">'+
       (r.phase==="paused"
         ?'<button class="btn ghost" onclick="resumeSelfRec()">استئناف التسجيل</button>'
@@ -11430,7 +11463,7 @@ function selfDecisionHtml(w){
         esc(ERR_CATS[e.category]||e.category)+'</b><small>'+esc(errLocation(e))+' · '+
         (e.status==="open"?"مفتوح":e.status==="corrected"?"راجعتَه":"اعتُمد تصحيحه")+'</small></span></div>';
     }).join("")+'</div>':"";
-  return '<div class="card" style="border:1.5px solid #117076"><h3 style="color:var(--petrol)">قرارك في وضع رفيقي</h3>'+
+  return '<div class="card" style="border:1.5px solid #117076"><h3 style="color:var(--petrol)">قرارك في وردك</h3>'+
     '<p style="line-height:1.95;margin:8px 0">بعد ظهور الآية اضغط الكلمة التي أخطأت فيها ثم نوع الخطأ من الشريط أسفل الشاشة فيُحفظ خطأً حقيقيًا في وردك. '+
     (open?"عندك "+ar(open)+" خطأ مفتوحًا: راجعها من «مراجعة أخطائي» قبل الاعتماد."
          :"لا أخطاء مفتوحة في هذا الورد.")+'</p>'+list+
@@ -11471,12 +11504,12 @@ function selfReviewPage(){
       '<button class="btn hero-main" onclick="restartSelfReview()">إعادة المراجعة من الأول</button>'+
       '<div class="hero-alt"><button onclick="realGo(\'home\')">عودة للرئيسية</button></div></div>'
     :"";
-  return header(isSelfMode()?"تسميعي بنفسي — رفيقي":"مراجعة ذاتية",liveWardLabel(w))+
+  return header(isSelfMode()?"تسميعي بنفسي":"مراجعة ذاتية",liveWardLabel(w))+
     focusToggleHtml()+
     '<button class="btn ghost" style="margin-top:0" onclick="realGo(\'home\')">رجوع</button>'+
     summary+
     '<h1 class="page-title">سمّع <span>لنفسك</span></h1>'+
-    '<p class="page-sub">المصحف أمامك فارغ. سمّع من حفظك، وكل آية تخلّصها اضغط الزر الكبير أو علامة نهايتها فتظهر لك. '+
+    '<p class="page-sub">المصحف أمامك فارغ. سمّع من حفظك، وكلما أتممت آية اضغط الزر الكبير أو علامة نهايتها فتظهر لك. '+
     (isSelfMode()
       ?'بعد ظهور الآية اضغط الكلمة التي أخطأت فيها ثم نوع الخطأ من الشريط أسفل الشاشة.'
       :'بعد ظهور الآية اضغط أي كلمة صعبت عليك لتعليمها «صعبة عليّ».')+'</p>'+
@@ -11486,7 +11519,7 @@ function selfReviewPage(){
     '<span class="bar self-bar"><i style="width:'+pct+'%"></i></span>'+
     selfRecCardHtml()+
     '<div class="self-reveal focus-keep"><button class="btn self-reveal-btn" '+
-    'onclick="selfRevealNext()"'+(next?"":" disabled")+'>خلّصت الآية — أظهرها</button></div>'+
+    'onclick="selfRevealNext()"'+(next?"":" disabled")+'>أتممت الآية، أظهرها</button></div>'+
     '<div class="reader-bar focus-keep" style="margin:10px 0">'+
     '<button class="pill" onclick="selfHideLast()"'+(revealed.length?"":" disabled")+'>إخفاء الأخيرة</button>'+
     '<button class="pill" onclick="selfRevealAll()"'+(next?"":" disabled")+'>إظهار الكل</button>'+
@@ -13604,7 +13637,7 @@ function zadiAboutHtml(){
 /* ===== أفكار مصطفى الثمانية (2026-12-19): الناقص فقط =====
    موجود أصلًا ولم يُكرر: ١ التسميع الذاتي بالتسجيل والسماع،
    ٢ أخطائي والتدريب القصير، ٦ تذكير الورد بوقت يختاره الطالب.
-   هنا: ٣ تقويم الحلقة، ٤ قراءة دون نت، ٥ خط كبير بضغطة،
+   هنا: ٣ تقويم الحلقة، ٤ قراءة دون إنترنت، ٥ خط كبير بضغطة،
    ٧ إحصائية المعلم، ٨ دعاء اليوم من أدعية التطبيق الموجودة. */
 function duaOfDayHtml(){
  var cat=ZADI_ADHKAR.filter(function(c){return c.id==="duaa";})[0];
@@ -13635,13 +13668,13 @@ var offlineDl={running:false,cancel:false,done:0};
 function offlineCardHtml(){
  var saved=+(localStorage.getItem("rafiq_offline_pages")||0);
  return '<div class="feat8-card"><h3>القراءة دون إنترنت</h3>'+
-  '<p>نص المصحف والأذكار والسبحة ومواقيت الصلاة داخل التطبيق أصلًا وتعمل دون نت. '+
-  'هذا الزر ينزّل صور صفحات المصحف الرسمي الـ٦٠٤ مرة واحدة لتفتح دون نت بعدها.'+
+  '<p>نص المصحف والأذكار والسبحة ومواقيت الصلاة داخل التطبيق أصلًا وتعمل دون إنترنت. '+
+  'هذا الزر ينزّل صور صفحات المصحف الرسمي الـ٦٠٤ مرة واحدة لتفتح دون إنترنت بعدها.'+
   (saved?' المنزّل حاليًا: '+ar(saved)+' صفحة.':'')+'</p>'+
   '<div class="feat8-bar"><i id="offlineBar" style="width:'+Math.round(saved/604*100)+'%"></i></div>'+
-  '<p id="offlineMsg">'+(saved>=604?"اكتمل التنزيل: المصحف الرسمي جاهز دون نت.":"")+'</p>'+
+  '<p id="offlineMsg">'+(saved>=604?"اكتمل التنزيل: المصحف الرسمي جاهز دون إنترنت.":"")+'</p>'+
   '<button class="btn petrol" id="offlineBtn" onclick="downloadOfflineMushaf()">'+
-  (saved>=604?"إعادة التحقق من التنزيل":"تنزيل المصحف للقراءة دون نت")+'</button>'+
+  (saved>=604?"إعادة التحقق من التنزيل":"تنزيل المصحف للقراءة دون إنترنت")+'</button>'+
   '<button class="btn ghost" id="offlineCancel" style="display:none" onclick="cancelOfflineMushaf()">إيقاف التنزيل</button></div>';
 }
 window.cancelOfflineMushaf=function(){offlineDl.cancel=true;};
@@ -13680,7 +13713,7 @@ window.downloadOfflineMushaf=async function(){
  bar(got);
  msg(offlineDl.cancel?("أُوقف التنزيل عند "+ar(got)+" صفحة، ويمكنك الإكمال لاحقًا من نفس الزر.")
    :failed?("نُزّلت "+ar(got)+" صفحة وتعذرت "+ar(failed)+"، أعد المحاولة عند اتصال أفضل.")
-   :"اكتمل التنزيل: المصحف الرسمي والأذكار جاهزة دون نت.");
+   :"اكتمل التنزيل: المصحف الرسمي والأذكار جاهزة دون إنترنت.");
  if(btn){btn.disabled=false;btn.textContent=got>=604?"إعادة التحقق من التنزيل":"إكمال تنزيل المصحف";}
  if(cancel)cancel.style.display="none";
  offlineDl.running=false;
@@ -14529,8 +14562,8 @@ window.__rafiqListenRecordStatus=function(st){
  if(st==="recording"){m.recording=true;listenSetStatus("جارٍ تسجيل تسميعك… اضغط إيقاف عند الانتهاء","speaking");}
  else if(st==="saved"){m.recording=false;m.hasRec=true;
   listenSetStatus("اتسجل تسميعك. اسمعه وقيّم نفسك كلمة كلمة","ok");}
- else if(st==="permission")listenSetStatus("اسمح بالميكروفون عشان نسجل تسميعك، ثم اضغط سجّل تاني","warn");
- else listenSetStatus("تعذر بدء التسجيل. علّم الكلمات يدويًا من غير تسجيل، أو جرّب تاني","warn");
+ else if(st==="permission")listenSetStatus("اسمح بالميكروفون لتسجيل تسميعك، ثم اضغط سجّل مرة أخرى","warn");
+ else listenSetStatus("تعذر بدء التسجيل. علّم الكلمات يدويًا دون تسجيل، أو جرّب مرة أخرى","warn");
  listenShow();
 };
 window.listenRecord=function(){
@@ -14964,10 +14997,10 @@ window.__rafiqVoiceStatus=function(st){
   toast("حُفظ صوتك، سيُسمع في تذكيرات الأذكار");
   creativeShow("صوتك في الأذكار",myVoiceHtml());}
  else if(st==="permission"){myVoiceState.recording=false;
-  myVoiceState.error="اسمح بالميكروفون عشان نسجل صوتك، ثم اضغط ابدأ التسجيل تاني.";
+  myVoiceState.error="اسمح بالميكروفون لتسجيل صوتك، ثم اضغط ابدأ التسجيل مرة أخرى.";
   creativeShow("صوتك في الأذكار",myVoiceHtml());}
  else if(st==="error"){myVoiceState.recording=false;
-  myVoiceState.error="تعذر بدء التسجيل على جهازك. جرّب تاني، ولو استمر اقفل أي تطبيق بيستخدم الميكروفون.";
+  myVoiceState.error="تعذر بدء التسجيل على جهازك. جرّب مرة أخرى، فإن استمر فأغلق أي تطبيق يستخدم الميكروفون.";
   creativeShow("صوتك في الأذكار",myVoiceHtml());}
 };
 window.myVoiceRecord=function(){
@@ -14998,7 +15031,7 @@ window.myVoiceRecord=function(){
   };
   rec.start();window.__rafiqVoiceStatus("recording");
  }).catch(function(){
-  myVoiceState.error="تعذر فتح الميكروفون. اسمح بالميكروفون ثم جرّب تاني.";
+  myVoiceState.error="تعذر فتح الميكروفون. اسمح بالميكروفون ثم جرّب مرة أخرى.";
   creativeShow("صوتك في الأذكار",myVoiceHtml());
  });
 };
@@ -15026,7 +15059,7 @@ function myVoiceHtml(recording){
  return '<div class="feat8-card"><h3>صوتك في الأذكار</h3><p>سجّل ذكرك بصوتك (حتى نصف دقيقة) '+
   'وسيُسمع بدل الصوت الافتراضي في تذكيرات الأذكار داخل التطبيق. التسجيل على جهازك فقط.</p>'+
   (myVoiceState.error?'<p style="color:#B3261E;font-weight:700;margin-top:10px">'+esc(myVoiceState.error)+'</p>':"")+
-  (recording?'<p style="color:#FE7A08;font-weight:800;margin-top:10px">● جارٍ التسجيل دلوقتي…</p>'+
+  (recording?'<p style="color:#FE7A08;font-weight:800;margin-top:10px">● جارٍ التسجيل الآن…</p>'+
    '<button class="btn petrol" onclick="myVoiceStop()">إيقاف التسجيل وحفظه</button>'
    :'<button class="btn petrol" onclick="myVoiceRecord()">'+(has?"سجّل من جديد":"ابدأ التسجيل")+'</button>')+
   (has&&!recording?' <button class="btn ghost" onclick="myVoicePlay()">▶ اسمع صوتك</button>'+
@@ -16272,7 +16305,7 @@ function qiraatHomeHtml(){
  var html='<div class="feat8-card"><h3>اختر القراءة والراوي</h3><p>'+
   'عشر قراءات بعشرين رواية، و'+ar(qiraatCat.mushafs.length)+
   ' مصحفًا صوتيًا بأصوات مشايخ كثيرين. اختر رواية ثم شيخًا ثم سورة، '+
-  'ونزّل ما تريد ليعمل دون نت.</p></div>';
+  'ونزّل ما تريد ليعمل دون إنترنت.</p></div>';
  Object.keys(groups).forEach(function(q){
   html+='<div class="feat8-card"><h3>قراءة '+esc(q)+'</h3><div class="qr-grid">'+
    groups[q].map(function(r){
@@ -16344,7 +16377,7 @@ function qiraatSurahsHtml(){
     qiraatState.playing.surah===s;
    return '<div class="qr-surah"><span class="qr-num">'+ar(s)+'</span>'+
     '<span style="flex:1"><b>سورة '+esc(name)+'</b><small>'+
-    (has?"منزّلة · تعمل دون نت":"تُشغَّل من المصدر")+'</small></span>'+
+    (has?"منزّلة · تعمل دون إنترنت":"تُشغَّل من المصدر")+'</small></span>'+
     '<button class="qr-act ghost'+(has?" done":"")+'" aria-label="تنزيل" '+
     'onclick="qiraatDownloadOne('+s+')">'+hmIcon(has?"check":"download")+'</button>'+
     '<button class="qr-act" aria-label="تشغيل" onclick="qiraatPlay('+s+')">'+
@@ -16357,7 +16390,7 @@ function qiraatPlayerHtml(){
  if(!m)return "";
  var name=(qiraatCat.suwar[p.surah-1]||{}).name||"";
  return '<div class="qr-player"><b>سورة '+esc(name)+'</b><small>'+
-  esc(m.reciter)+' · '+esc(m.name)+(p.offline?' · دون نت':'')+'</small>'+
+  esc(m.reciter)+' · '+esc(m.name)+(p.offline?' · دون إنترنت':'')+'</small>'+
   '<div class="qr-bar"><i id="qrPlayBar" style="width:0%"></i></div>'+
   '<div class="qr-ctrl">'+
   '<button onclick="qiraatStep(1)" aria-label="السورة التالية">'+hmIcon("chev")+'</button>'+
@@ -16460,7 +16493,7 @@ window.qiraatDownloadOne=async function(surah){
  qiraatState.dl={running:true,cancel:false,queue:[surah],done:0,total:1,ctrl:null};
  qiraatRerender();
  try{var ok=await qiraatDownloadSurah(m,surah);
-  toast(ok?"نُزّلت السورة، تعمل الآن دون نت":"تعذر التنزيل، تحقق من الاتصال");}
+  toast(ok?"نُزّلت السورة، تعمل الآن دون إنترنت":"تعذر التنزيل، تحقق من الاتصال");}
  catch(e){toast("تعذر التنزيل، تحقق من الاتصال");}
  qiraatState.dl.running=false;qiraatRerender();
 };
@@ -16485,8 +16518,8 @@ window.qiraatDownloadAll=async function(){
  }
  var cancelled=qiraatState.dl.cancel;
  qiraatState.dl.running=false;
- toast(cancelled?"أُوقف التنزيل، والمنزّل يعمل دون نت":
-  failed?"اكتمل مع تعذر "+ar(failed)+" سورة":"نُزّلت كل السور، تعمل دون نت");
+ toast(cancelled?"أُوقف التنزيل، والمنزّل يعمل دون إنترنت":
+  failed?"اكتمل مع تعذر "+ar(failed)+" سورة":"نُزّلت كل السور، تعمل دون إنترنت");
  qiraatRerender();
 };
 window.qiraatCancelDownload=function(){
@@ -16508,7 +16541,7 @@ window.carQiraatPick=async function(){
  var lastM=last?qiraatCat.mushafs.filter(function(x){return x.id===last.mushaf;})[0]:null;
  var html='<div class="car-pick">';
  if(lastM)html+='<button class="car-pick-btn orange" style="grid-column:1/-1" '+
-  'onclick="carQiraatPlay('+lastM.id+','+last.surah+')">▶ كمّل آخر تلاوة<small>'+
+  'onclick="carQiraatPlay('+lastM.id+','+last.surah+')">▶ أكمل آخر تلاوة<small>'+
   esc(lastM.reciter)+' · سورة '+esc((qiraatCat.suwar[last.surah-1]||{}).name||"")+'</small></button>';
  html+=qiraatCat.riwayat.map(function(r){
   return '<button class="car-pick-btn" onclick="carQiraatRiwaya('+r.id+')">'+
@@ -16537,7 +16570,7 @@ window.carQiraatMushaf=function(id){
    var name=(qiraatCat.suwar[su-1]||{}).name||("سورة "+su);
    var has=qiraatState.downloaded[qiraatKey(m,su)];
    return '<button class="car-pick-btn" onclick="carQiraatPlay('+id+','+su+')">'+
-    ar(su)+' · '+esc(name)+(has?'<small>منزّلة · دون نت</small>':"")+'</button>';
+    ar(su)+' · '+esc(name)+(has?'<small>منزّلة · دون إنترنت</small>':"")+'</button>';
   }).join("")+'</div>';
  carPickShell(m.reciter,"اختر السورة، وتتوالى بعدها السور",html,
   "carQiraatRiwaya("+m.riwaya+")");
@@ -16605,7 +16638,7 @@ function gpInfer(el){
  if(/everyayah|ayah/i.test(src))return {title:ayahAudioLabel()||"تلاوة من المصحف",sub:"الآية السابقة والتالية من المشغّل",kind:"mushaf"};
  if(src.indexOf("qiraat")>=0||/mp3quran/i.test(src))
   return {title:"تلاوة قراءات",sub:"القراءات العشر",kind:"qiraat"};
- return {title:"صوت شغال في رفيق",sub:"اضغط إيقاف لإنهائه",kind:"audio"};
+ return {title:"صوت يعمل في رفيق",sub:"اضغط إيقاف لإنهائه",kind:"audio"};
 }
 function gpEnsure(){
  var bar=document.getElementById("globalPlayer");
@@ -16737,7 +16770,7 @@ window.__rafiqMediaAction=function(action){
    WebView (إعادة توجيه لتنزيل؛ يقف عند 0:00) فالبث عبر مضيف وهمي
    يعترضه MainActivity نيتف ويمرر Range ويعيد video/mp4، والفيديو
    لا يُضمَّن في التطبيق (١٫٢ جيجا). التنزيل اختياري لملفات التطبيق
-   نيتف (Android.downloadStory) للمشاهدة دون نت. الفهرس
+   نيتف (Android.downloadStory) للمشاهدة دون إنترنت. الفهرس
    stories-catalog.json يُقرأ من assets بالجسر كفهرس القراءات. */
 var storiesCat=null,storiesState={cat:"all",q:"",current:null,downloaded:{},dlBusy:false};
 var STORY_CATS={all:"الكل",anbiya:"الأنبياء",sahaba:"الصحابة",qasas:"أصحاب القصص"};
@@ -16793,7 +16826,7 @@ function storyCardHtml(s){
  return '<button class="st-card" onclick="storyOpen('+s.n+')">'+
   '<span class="st-thumb" style="display:block"><img loading="lazy" src="'+storyThumb(s,480)+'" alt="">'+
   '<span class="st-num">'+ar(s.n)+'</span><span class="st-dur">'+storyDur(s.dur)+'</span>'+
-  (storiesState.downloaded[s.n]?'<span class="st-dlmark">منزّلة · دون نت</span>':"")+'</span>'+
+  (storiesState.downloaded[s.n]?'<span class="st-dlmark">منزّلة · دون إنترنت</span>':"")+'</span>'+
   (pct>2&&pct<97?'<span class="st-prog" style="display:block"><i style="width:'+pct+'%"></i></span>':"")+
   '<span class="st-meta" style="display:block"><b>'+esc(s.title)+'</b><small>'+STORY_CATS[s.cat]+'</small></span></button>';
 }
@@ -16840,11 +16873,11 @@ window.storyOpen=function(n){
   '<div id="storyVideoState" class="st-video-state">جارٍ تحميل القصة…</div>'+
   '<div class="st-player-meta"><span class="st-badge">القصة '+ar(idx+1)+' من '+ar(storiesCat.length)+'</span>'+
   '<h3>'+esc(s.title)+'</h3><small>'+STORY_CATS[s.cat]+' · '+storyDur(s.dur)+' دقيقة'+
-  (dl?' · منزّلة، تعمل دون نت':'')+'</small></div>'+
+  (dl?' · منزّلة، تعمل دون إنترنت':'')+'</small></div>'+
   '<div class="st-dlbar" id="storyDlBar"><i style="width:0%"></i></div>'+
   '<div class="st-acts">'+
   '<button class="st-act main" id="storyDlBtn" onclick="storyDownload('+n+')">'+hmIcon("download")+
-   (dl?'منزّلة · دون نت':'تنزيل للمشاهدة دون نت')+'</button>'+
+   (dl?'منزّلة · دون إنترنت':'تنزيل للمشاهدة دون إنترنت')+'</button>'+
   '<button class="st-act'+(fav?" on":"")+'" id="storyFavBtn" onclick="storyToggleFav('+n+')">'+hmIcon("heart")+'المفضلة</button>'+
   '<button class="st-act" onclick="storyShare('+n+')">'+hmIcon("share")+'مشاركة</button></div>'+
   (next?'<button class="st-next" onclick="storyOpen('+next.n+')"><img src="'+storyThumb(next,240)+'" alt="">'+
@@ -16897,7 +16930,7 @@ window.storyShare=function(n){
 };
 window.storyDownload=function(n){
  var s=storyByN(n);if(!s)return;
- if(storiesState.downloaded[n]){toast("القصة منزّلة وتعمل دون نت");return;}
+ if(storiesState.downloaded[n]){toast("القصة منزّلة وتعمل دون إنترنت");return;}
  if(storiesState.dlBusy){toast("جارٍ تنزيل قصة الآن");return;}
  if(window.Android&&Android.downloadStory){
   storiesState.dlBusy=true;
@@ -16920,8 +16953,8 @@ window.storyNativeDone=function(n,ok){
  storiesState.dlBusy=false;storiesRefreshDownloaded();
  var bar=document.getElementById("storyDlBar");if(bar)bar.style.display="none";
  var btn=document.getElementById("storyDlBtn");
- if(btn)btn.innerHTML=hmIcon("download")+(ok?"منزّلة · دون نت":"تنزيل للمشاهدة دون نت");
- toast(ok?"نُزّلت القصة، تعمل الآن دون نت":"تعذر تنزيل القصة، جرّب مرة أخرى");
+ if(btn)btn.innerHTML=hmIcon("download")+(ok?"منزّلة · دون إنترنت":"تنزيل للمشاهدة دون إنترنت");
+ toast(ok?"نُزّلت القصة، تعمل الآن دون إنترنت":"تعذر تنزيل القصة، جرّب مرة أخرى");
 };
 
 /* ===== boot ===== */
@@ -16939,7 +16972,8 @@ document.addEventListener("DOMContentLoaded",async function(){
     try{ await enterReal(); }catch(e){}
     launchDone();
   }else{
-    if(!obSeen())obShow();
+    if(refreshDeferred)waitForNetwork();
+    else if(!obSeen())obShow();
     consumeAndroidInviteCode();
     launchDone();
   }
