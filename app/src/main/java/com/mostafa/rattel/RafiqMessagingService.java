@@ -21,6 +21,9 @@ public class RafiqMessagingService extends FirebaseMessagingService {
 
     static final String PREFS = "rattel_fcm";
     static final String KEY_TOKEN = "token";
+    /* خروج من الحساب لم يكتمل بعده إلغاء رمز الجهاز (مثلًا بلا إنترنت) */
+    static final String KEY_RESET = "reset_pending";
+    private static volatile boolean resetRunning = false;
     private static final String CHANNEL_ID = "rattel_updates";
 
     /* عزل آمن: تهيئة Firebase يدويًا داخل try/catch — فشلها لا يقفل التطبيق أبدًا */
@@ -40,7 +43,7 @@ public class RafiqMessagingService extends FirebaseMessagingService {
     }
 
     static void saveToken(Context context, String token) {
-        if (token == null || token.isEmpty()) return;
+        if (token == null || token.isEmpty() || resetPending(context)) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         prefs.edit().putString(KEY_TOKEN, token).apply();
     }
@@ -50,6 +53,38 @@ public class RafiqMessagingService extends FirebaseMessagingService {
                 .getString(KEY_TOKEN, "");
     }
 
+    static boolean resetPending(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getBoolean(KEY_RESET, false);
+    }
+
+    /* عند الخروج: يُلغى رمز الجهاز حتى لا تصل إشعارات الحساب السابق إلى هذا
+       الجهاز، ويحصل الحساب التالي على رمز جديد. العلامة تبقى حتى ينجح الإلغاء. */
+    static void resetToken(Context context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(KEY_TOKEN).putBoolean(KEY_RESET, true).commit();
+        runPendingReset(context);
+    }
+
+    static void runPendingReset(Context context) {
+        if (resetRunning || !resetPending(context)) return;
+        resetRunning = true;
+        final Context app = context.getApplicationContext();
+        try {
+            ensureFirebase(app);
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken()
+                    .addOnCompleteListener(task -> {
+                        if (task.isSuccessful()) {
+                            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                                    .remove(KEY_RESET).commit();
+                        }
+                        resetRunning = false;
+                    });
+        } catch (Throwable ignored) {
+            resetRunning = false;
+        }
+    }
+
     @Override
     public void onNewToken(String token) {
         saveToken(this, token);
@@ -57,6 +92,11 @@ public class RafiqMessagingService extends FirebaseMessagingService {
 
     @Override
     public void onMessageReceived(RemoteMessage message) {
+        /* وصل على رمز حساب خرج صاحبه: لا يُعرض، ويُعاد طلب الإلغاء */
+        if (resetPending(this)) {
+            runPendingReset(this);
+            return;
+        }
         Map<String, String> data = message.getData();
         String title = firstNonEmpty(data.get("title"),
                 message.getNotification() != null ? message.getNotification().getTitle() : null,

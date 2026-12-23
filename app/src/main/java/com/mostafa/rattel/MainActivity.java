@@ -3990,6 +3990,10 @@ public class MainActivity extends Activity {
     public class AndroidBridge {
         @JavascriptInterface
         public String getFcmToken() {
+            if (RafiqMessagingService.resetPending(MainActivity.this)) {
+                RafiqMessagingService.runPendingReset(MainActivity.this);
+                return "";
+            }
             try {
                 RafiqMessagingService.ensureFirebase(MainActivity.this);
                 com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
@@ -3998,6 +4002,11 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) {
             }
             return RafiqMessagingService.savedToken(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void resetFcmToken() {
+            RafiqMessagingService.resetToken(MainActivity.this);
         }
 
         @JavascriptInterface

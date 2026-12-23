@@ -3350,6 +3350,7 @@ window.doLogout=async function(){
   if(liveCall)endLiveCall(true);
   cleanupSelfReview();
   loading(true);
+  try{ await releaseDeviceToken(); }catch(e){}
   try{ await sbFetch("/auth/v1/logout",{method:"POST",body:{}}); }catch(e){}
   try{ rtStop(); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
@@ -3594,7 +3595,7 @@ window.openNotification=function(id){
 };
 
 /* تسجيل رمز جهاز FCM في Supabase لتصل الإشعارات والتطبيق مغلق */
-var __fcmRegisteredFor="";
+var __fcmRegisteredFor="", __fcmConflictFor="";
 async function registerDeviceToken(attempt){
   try{
     if(!realMode||!profile||!window.Android||!Android.getFcmToken)return;
@@ -3606,7 +3607,28 @@ async function registerDeviceToken(attempt){
       prefer:"resolution=merge-duplicates,return=minimal",
       body:{user_id:profile.id,token:token,platform:"android",updated_at:new Date().toISOString()}});
     __fcmRegisteredFor=key;
-  }catch(e){ /* جدول الرموز قد لا يكون مفعّلًا بعد — الإشعارات داخل التطبيق تعمل كالمعتاد */ }
+  }catch(e){
+    /* الرمز ما زال مسجلًا لحساب سابق على هذا الجهاز: نلغيه ونسجّل رمزًا جديدًا، مرة واحدة لكل حساب */
+    if(profile&&__fcmConflictFor!==profile.id&&window.Android&&Android.resetFcmToken&&
+       /row-level security/i.test(String(e&&e.message))){
+      __fcmConflictFor=profile.id;
+      try{ Android.resetFcmToken(); }catch(x){}
+      setTimeout(function(){registerDeviceToken(0);},3000);
+    }
+    /* غير ذلك: جدول الرموز قد لا يكون مفعّلًا بعد — الإشعارات داخل التطبيق تعمل كالمعتاد */
+  }
+}
+/* عند الخروج: يُحذف رمز الجهاز من الحساب ويُلغى من Firebase. يجب استدعاؤها قبل تفريغ session.
+   إن تعذر الحذف (بلا إنترنت) يكفي الإلغاء من الجهاز، ويُعاد وحده حتى ينجح. */
+async function releaseDeviceToken(){
+  __fcmRegisteredFor=""; __fcmConflictFor="";
+  if(!window.Android||!Android.getFcmToken)return;
+  var token="", del=null;
+  try{ token=Android.getFcmToken(); }catch(e){}
+  if(token&&session)del=sbFetch("/rest/v1/device_tokens?token=eq."+encodeURIComponent(token),
+    {method:"DELETE",prefer:"return=minimal"}).catch(function(){});
+  try{ if(Android.resetFcmToken)Android.resetFcmToken(); }catch(e){}
+  if(del)await Promise.race([del,new Promise(function(r){setTimeout(r,4000);})]);
 }
 window.__rattelNotificationDestination=function(payload){
   var n=payload;
@@ -3783,6 +3805,7 @@ async function forceDeletedAccountLogout(){
   deletedAccountHandling=true;
   try{ if(typeof cleanupLiveCall==="function")cleanupLiveCall(); }catch(e){}
   try{ cleanupSelfReview(); }catch(e){}
+  try{ releaseDeviceToken(); }catch(e){}
   try{ rtStop(); }catch(e){}
   session=null; profile=null; realMode=false; knownNotifIds=null; liveNotifQueue=[];
   var ln=document.getElementById("liveNotif"); if(ln)ln.remove();
