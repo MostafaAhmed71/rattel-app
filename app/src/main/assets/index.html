@@ -3628,19 +3628,41 @@ window.openNotification=function(id){
 };
 
 /* تسجيل رمز جهاز FCM في Supabase لتصل الإشعارات والتطبيق مغلق */
-var __fcmRegisteredFor="", __fcmConflictFor="";
+var __fcmRegisteredFor="", __fcmConflictFor="", __fcmState="", __fcmDetail="", __fcmLastTry=0;
+/* الحالة ظاهرة في الإعدادات: فشل التسجيل الصامت كان يمنع الإشعارات دون أن يعلم أحد */
+function fcmSet(state,detail){
+  __fcmState=state; __fcmDetail=detail||"";
+  var el=document.getElementById("pushStatus"); if(el)el.textContent=pushStatusText();
+}
+function pushStatusText(){
+  if(!window.Android||!Android.getFcmToken)return "متاحة في تطبيق أندرويد فقط";
+  if(__fcmState==="ok")return "جاهزة: هذا الجوال مسجّل لاستقبالها";
+  if(__fcmState==="device")return "تعذر تجهيز الجوال. اضغط لإعادة المحاولة"+(__fcmDetail?" ("+__fcmDetail+")":"");
+  if(__fcmState==="server")return "تعذر حفظ الجوال في حسابك. اضغط لإعادة المحاولة"+(__fcmDetail?" ("+__fcmDetail+")":"");
+  return "جارٍ التجهيز…";
+}
+window.retryPush=function(){ __fcmRegisteredFor=""; __fcmConflictFor=""; fcmSet("wait"); registerDeviceToken(0); };
+document.addEventListener("visibilitychange",function(){
+  if(!document.hidden&&realMode&&__fcmState!=="ok"&&Date.now()-__fcmLastTry>60000)registerDeviceToken(0);
+});
 async function registerDeviceToken(attempt){
   try{
     if(!realMode||!profile||!window.Android||!Android.getFcmToken)return;
+    __fcmLastTry=Date.now();
     var token=Android.getFcmToken();
-    if(!token){ if((attempt||0)<5)setTimeout(function(){registerDeviceToken((attempt||0)+1);},3000); return; }
+    if(!token){
+      if((attempt||0)<5)setTimeout(function(){registerDeviceToken((attempt||0)+1);},3000);
+      else fcmSet("device",Android.getFcmError?Android.getFcmError():"");
+      return;
+    }
     var key=profile.id+":"+token;
-    if(__fcmRegisteredFor===key)return;
+    if(__fcmRegisteredFor===key){ fcmSet("ok"); return; }
     await sbFetch("/rest/v1/device_tokens?on_conflict=token",{method:"POST",
       prefer:"resolution=merge-duplicates,return=minimal",
       body:{user_id:profile.id,token:token,platform:"android",updated_at:new Date().toISOString()}});
-    __fcmRegisteredFor=key;
+    __fcmRegisteredFor=key; fcmSet("ok");
   }catch(e){
+    fcmSet("server",String(e&&e.message||"").slice(0,120));
     /* الرمز ما زال مسجلًا لحساب سابق على هذا الجهاز: نلغيه ونسجّل رمزًا جديدًا، مرة واحدة لكل حساب */
     if(profile&&__fcmConflictFor!==profile.id&&window.Android&&Android.resetFcmToken&&
        /row-level security/i.test(String(e&&e.message))){
@@ -3654,7 +3676,7 @@ async function registerDeviceToken(attempt){
 /* عند الخروج: يُحذف رمز الجهاز من الحساب ويُلغى من Firebase. يجب استدعاؤها قبل تفريغ session.
    إن تعذر الحذف (بلا إنترنت) يكفي الإلغاء من الجهاز، ويُعاد وحده حتى ينجح. */
 async function releaseDeviceToken(){
-  __fcmRegisteredFor=""; __fcmConflictFor="";
+  __fcmRegisteredFor=""; __fcmConflictFor=""; __fcmState=""; __fcmDetail="";
   if(!window.Android||!Android.getFcmToken)return;
   var token="", del=null;
   try{ token=Android.getFcmToken(); }catch(e){}
@@ -9621,6 +9643,7 @@ function settingsPage(){
     '<div class="sheet-list settings-list">'+
     '<button class="set-row" onclick="realOpenTool(\'prayer\')"><span><b>مواقيت الصلاة والأذان والمؤذن</b></span><span class="set-arrow">‹</span></button>'+
     '<button class="set-row" onclick="openPermissions()"><span><b>صلاحيات التطبيق</b><small>اسمح للكل بضغطة واحدة: إشعارات وموقع ونافذة عائمة ومنبه وبطارية وعدم إزعاج</small></span><span class="set-arrow">‹</span></button>'+
+    '<button class="set-row" onclick="retryPush()"><span><b>الإشعارات والتطبيق مغلق</b><small id="pushStatus" aria-live="polite">'+esc(pushStatusText())+'</small></span><span class="set-arrow">‹</span></button>'+
     '<button class="set-row" onclick="checkUpdateNow()"><span><b>التحقق من وجود تحديث</b></span><span class="set-arrow">‹</span></button>'+
     '<button class="set-row" onclick="realGo(\'about\')"><span><b>عن التطبيق وسياسة الخصوصية</b></span><span class="set-arrow">‹</span></button>'+
     '</div>'+

@@ -23,6 +23,8 @@ public class RafiqMessagingService extends FirebaseMessagingService {
     static final String KEY_TOKEN = "token";
     /* خروج من الحساب لم يكتمل بعده إلغاء رمز الجهاز (مثلًا بلا إنترنت) */
     static final String KEY_RESET = "reset_pending";
+    /* آخر سبب لفشل الحصول على رمز الجهاز، يظهر في الإعدادات (بلا رموز) */
+    static final String KEY_ERROR = "last_error";
     private static volatile boolean resetRunning = false;
     private static final String CHANNEL_ID = "rattel_updates";
 
@@ -32,8 +34,22 @@ public class RafiqMessagingService extends FirebaseMessagingService {
             if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
                 com.google.firebase.FirebaseApp.initializeApp(context);
             }
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            saveError(context, "init", t);
         }
+    }
+
+    static void saveError(Context context, String stage, Throwable t) {
+        Throwable root = t;
+        while (root != null && root.getCause() != null && root.getCause() != root) root = root.getCause();
+        String text = stage + ": " + (root == null ? "unknown"
+                : root.getClass().getSimpleName() + " " + root.getMessage());
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_ERROR, text.length() > 180 ? text.substring(0, 180) : text).apply();
+    }
+
+    static String lastError(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_ERROR, "");
     }
 
     @Override
@@ -45,7 +61,7 @@ public class RafiqMessagingService extends FirebaseMessagingService {
     static void saveToken(Context context, String token) {
         if (token == null || token.isEmpty() || resetPending(context)) return;
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        prefs.edit().putString(KEY_TOKEN, token).apply();
+        prefs.edit().putString(KEY_TOKEN, token).remove(KEY_ERROR).apply();
     }
 
     static String savedToken(Context context) {
@@ -77,10 +93,13 @@ public class RafiqMessagingService extends FirebaseMessagingService {
                         if (task.isSuccessful()) {
                             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                                     .remove(KEY_RESET).commit();
+                        } else {
+                            saveError(app, "reset", task.getException());
                         }
                         resetRunning = false;
                     });
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            saveError(app, "reset", t);
             resetRunning = false;
         }
     }

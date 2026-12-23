@@ -3998,10 +3998,18 @@ public class MainActivity extends Activity {
                 RafiqMessagingService.ensureFirebase(MainActivity.this);
                 com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
                         .addOnSuccessListener(token ->
-                                RafiqMessagingService.saveToken(MainActivity.this, token));
-            } catch (Throwable ignored) {
+                                RafiqMessagingService.saveToken(MainActivity.this, token))
+                        .addOnFailureListener(e ->
+                                RafiqMessagingService.saveError(MainActivity.this, "token", e));
+            } catch (Throwable t) {
+                RafiqMessagingService.saveError(MainActivity.this, "token", t);
             }
             return RafiqMessagingService.savedToken(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getFcmError() {
+            return RafiqMessagingService.lastError(MainActivity.this);
         }
 
         @JavascriptInterface
