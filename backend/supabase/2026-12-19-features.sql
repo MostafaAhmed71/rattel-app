@@ -3,7 +3,8 @@
 -- تحذير: لا تُشغِّل schema.sql كاملًا أبدًا — فيه كتلة «خطأ مفتوح يحجب الاعتماد»
 -- القديمة التي أُلغيت بتنفيذ supabase-run-rafiq-final-2026-12-19.sql.
 -- يعتمد على: profiles + is_admin() + touch_updated_at() من schema.sql،
--- وجدول halaqat من ملف الانضمام/الحلقات المنفَّذ 2026-12-19.
+-- وجدول halaqat ودالتي is_halaqa_member()/is_halaqa_teacher() من ملف
+-- الانضمام/الحلقات المنفَّذ 2026-12-19.
 --
 -- ما يغطيه (كان محليًا فقط في localStorage ويضيع بتغيير الجهاز/حذف التطبيق):
 --   1) user_progress : مزامنة تقدم المستخدم (نشاط/نجوم، تحدي فجر، تحدي أذكار،
@@ -117,18 +118,22 @@ CREATE TABLE IF NOT EXISTS public.khatma_parts (
 );
 ALTER TABLE public.khatmas ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.khatma_parts ENABLE ROW LEVEL SECURITY;
+-- فحص العضوية في دالة SECURITY DEFINER لا داخل السياسات: لو قرأت سياسة كل جدول
+-- الجدول الآخر لفشلت كل قراءة بخطأ infinite recursion detected in policy.
+CREATE OR REPLACE FUNCTION public.can_read_khatma(p_khatma_id UUID)
+RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT EXISTS (SELECT 1 FROM public.khatmas k
+                   WHERE k.id = p_khatma_id AND k.creator_id = auth.uid())
+        OR EXISTS (SELECT 1 FROM public.khatma_parts p
+                   WHERE p.khatma_id = p_khatma_id AND p.user_id = auth.uid());
+$$;
 DROP POLICY IF EXISTS khatmas_read ON public.khatmas;
 CREATE POLICY khatmas_read ON public.khatmas FOR SELECT TO authenticated
-    USING (creator_id = auth.uid() OR public.is_admin()
-           OR EXISTS (SELECT 1 FROM public.khatma_parts p
-                      WHERE p.khatma_id = khatmas.id AND p.user_id = auth.uid()));
+    USING (public.is_admin() OR public.can_read_khatma(id));
 DROP POLICY IF EXISTS khatma_parts_read ON public.khatma_parts;
 CREATE POLICY khatma_parts_read ON public.khatma_parts FOR SELECT TO authenticated
-    USING (user_id = auth.uid() OR public.is_admin()
-           OR EXISTS (SELECT 1 FROM public.khatmas k
-                      WHERE k.id = khatma_parts.khatma_id AND k.creator_id = auth.uid())
-           OR EXISTS (SELECT 1 FROM public.khatma_parts p
-                      WHERE p.khatma_id = khatma_parts.khatma_id AND p.user_id = auth.uid()));
+    USING (public.is_admin() OR public.can_read_khatma(khatma_id));
 -- الحجز/الإتمام عبر الدوال فقط حتى لا يأخذ أحد جزء غيره.
 
 CREATE OR REPLACE FUNCTION public.create_khatma(p_name TEXT DEFAULT 'ختمتنا')
@@ -194,9 +199,29 @@ CREATE TABLE IF NOT EXISTS public.group_session_log (
 CREATE INDEX IF NOT EXISTS idx_group_log_halaqa ON public.group_session_log(halaqa_id, joined_at DESC);
 CREATE INDEX IF NOT EXISTS idx_group_log_user ON public.group_session_log(user_id, joined_at DESC);
 ALTER TABLE public.group_session_log ENABLE ROW LEVEL SECURITY;
+-- الأوقات من الخادم لا من الجهاز، والسطر بعد تسجيله لا يتغير فيه إلا وقت الخروج مرة واحدة.
+CREATE OR REPLACE FUNCTION public.guard_group_session_log()
+RETURNS trigger
+LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        NEW.joined_at := now();
+        NEW.left_at := NULL;
+    ELSE
+        NEW := OLD;
+        NEW.left_at := COALESCE(OLD.left_at, now());
+    END IF;
+    RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS trg_guard_group_log ON public.group_session_log;
+CREATE TRIGGER trg_guard_group_log BEFORE INSERT OR UPDATE ON public.group_session_log
+    FOR EACH ROW EXECUTE FUNCTION public.guard_group_session_log();
+-- الحضور لعضو الحلقة أو معلمها فقط.
 DROP POLICY IF EXISTS group_log_own_insert ON public.group_session_log;
 CREATE POLICY group_log_own_insert ON public.group_session_log FOR INSERT TO authenticated
-    WITH CHECK (user_id = auth.uid());
+    WITH CHECK (user_id = auth.uid()
+                AND (public.is_halaqa_member(halaqa_id)
+                     OR public.is_halaqa_teacher(halaqa_id)));
 DROP POLICY IF EXISTS group_log_own_update ON public.group_session_log;
 CREATE POLICY group_log_own_update ON public.group_session_log FOR UPDATE TO authenticated
     USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
@@ -222,6 +247,7 @@ CREATE POLICY my_voice_own ON storage.objects FOR ALL TO authenticated
 REVOKE ALL ON FUNCTION public.create_battle() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.join_battle(TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.finish_battle(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.can_read_khatma(UUID) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.create_khatma(TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.khatma_by_code(TEXT) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.claim_khatma_part(TEXT, SMALLINT) FROM PUBLIC, anon;
@@ -229,6 +255,7 @@ REVOKE ALL ON FUNCTION public.finish_khatma_part(TEXT, SMALLINT) FROM PUBLIC, an
 GRANT EXECUTE ON FUNCTION public.create_battle() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.join_battle(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.finish_battle(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_read_khatma(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_khatma(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.khatma_by_code(TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_khatma_part(TEXT, SMALLINT) TO authenticated;
