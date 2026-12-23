@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="google_app_id" translatable="false">1:750304873364:android:e9faa3e8785c7cdcd35d81</string>
+    <string name="gcm_defaultSenderId" translatable="false">750304873364</string>
+    <string name="google_api_key" translatable="false">AIzaSyAl0zIlH9eZU4b9ZSmGWY9pIR9x9b66Gxw</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyAl0zIlH9eZU4b9ZSmGWY9pIR9x9b66Gxw</string>
+    <string name="project_id" translatable="false">momo-bb45b</string>
+    <string name="google_storage_bucket" translatable="false">momo-bb45b.firebasestorage.app</string>
+</resources>

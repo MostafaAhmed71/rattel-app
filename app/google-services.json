@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "750304873364",
+    "project_id": "momo-bb45b",
+    "storage_bucket": "momo-bb45b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:750304873364:android:e9faa3e8785c7cdcd35d81",
+        "android_client_info": {
+          "package_name": "com.mostafa.rattel"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAl0zIlH9eZU4b9ZSmGWY9pIR9x9b66Gxw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
