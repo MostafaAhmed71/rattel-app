@@ -1513,6 +1513,12 @@ body.dark #realNav button.on,body.dark #zadiNav button.on{background:rgba(255,24
 .rec-card::before{display:none}
 .khatma-grid{grid-template-columns:repeat(5,1fr)}
 .khatma-grid .juz{border-radius:16px;padding:10px 2px;line-height:1.5}
+.khatma-grid .juz.taken{background:#E8E2D5;color:#5F6B69}
+body.dark .khatma-grid .juz.taken{background:#24413F;color:#B9C9C7}
+.srv-code{display:inline-flex;align-items:center;gap:7px;border:0;border-radius:12px;padding:6px 12px;min-height:40px;
+  background:rgba(254,122,8,.14);color:inherit;font:inherit;cursor:pointer}
+#khSrv *,#btSrv *{animation:none}
+.srv-code b{letter-spacing:2px}.srv-code svg{width:16px;height:16px}
 .khatma-grid .juz small{font-size:10px;font-weight:600;opacity:.85}
 body.dark .card,body.dark .plan,body.dark .student,body.dark .stat,body.dark .dhikr,body.dark .week,body.dark .zadi-tile,body.dark .zadi-row{background:#10302E;border-color:rgba(255,255,255,.09)}
 
@@ -3078,6 +3084,10 @@ document.addEventListener("visibilitychange",function(){
 /* ===== تحديث التطبيق ===== */
 var APP_VERSION_CODE = 22;
 var pendingUpdate = null;
+function appVersionName(){
+  try{ if(window.Android && Android.getVersionName) return Android.getVersionName(); }catch(e){}
+  return "1.0.4";
+}
 function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
   return APP_VERSION_CODE;
@@ -11633,7 +11643,7 @@ function realMorePage(){
     '</section>'+
     '<section class="mr-group">'+row("realGo('settings')",hmIcon("gear"),"الإعدادات")+row("realGo('about')",hmIcon("file"),"عن التطبيق والتراخيص")+'</section>'+
     supportCardHtml()+
-    '<p class="mr-ver">رفيق • الإصدار '+ar("1.1.12")+'</p>';
+    '<p class="mr-ver">رفيق • الإصدار '+ar(appVersionName())+'</p>';
 }
 /* فتح أداة من طبقة الضيف (السبحة، المواقيت…) للمستخدم المسجل مع زر رجوع */
 window.realOpenTool=function(page){
@@ -13485,20 +13495,160 @@ function zadiMoreHtml(){
   '<section class="mr-group">'+row("settings","gear","الإعدادات")+row("about","file","عن التطبيق والتراخيص")+'</section>'+
   supportCardHtml()+
   '<button class="mr-login" onclick="zadiExitGuest()">'+hmIcon("user")+'تسجيل الدخول بحسابي</button>'+
-  '<p class="mr-ver">رفيق • الإصدار '+ar("1.1.12")+'</p>';
+  '<p class="mr-ver">رفيق • الإصدار '+ar(appVersionName())+'</p>';
 }
-window.zadiKhatmaCreate=function(){
- var name=(document.getElementById("khatmaName")||{}).value||"ختمتنا";
- var code=Math.random().toString(36).slice(2,8).toUpperCase();
- zadiSave("khatma",{name:name,code:code,mine:[],done:[]});
- toast("أُنشئت الختمة، رمزها: "+code);zadiGo("khatma");
+/* ===== رموز الختمة والتحدي محفوظة لكل حساب على حدة ===== */
+function srvCode(kind,val){
+ var all=zadiLocal("srv_"+kind,{})||{},id=profile&&profile.id;
+ if(!id)return "";
+ if(val!==undefined){if(val)all[id]=val;else delete all[id];zadiSave("srv_"+kind,all);}
+ return all[id]||"";
+}
+function srvErr(e){
+ if(/Could not find the function|schema cache/i.test(String(e&&e.message)))
+  return "هذه الخدمة لم تُفعَّل على الخادم بعد. جرّب لاحقًا.";
+ return netErr(e);
+}
+window.srvCopy=function(code){
+ if(navigator.clipboard&&navigator.clipboard.writeText)
+  navigator.clipboard.writeText(code).then(function(){toast("نُسخ الرمز");},function(){toast(code);});
+ else toast(code);
 };
-window.zadiKhatmaJoin=function(){
- var code=((document.getElementById("khatmaCode")||{}).value||"").trim().toUpperCase();
+function srvCodeBtn(code){
+ return '<button class="srv-code" onclick="srvCopy(\''+esc(code)+'\')" aria-label="نسخ الرمز"><b dir="ltr">'+esc(code)+'</b>'+hmIcon("copy")+'</button>';
+}
+
+/* ===== الختمة الجماعية على الخادم (للمسجلين) ===== */
+var khSt={code:"",name:"",parts:null,list:null,err:"",busy:false,seq:0,timer:null};
+function khActive(){return realMode&&profile&&zadiState.page==="khatma"&&!!document.getElementById("khSrv");}
+/* لا يُعاد الرسم إن لم يتغير شيء، حتى لا تومض الشاشة مع التحديث الدوري */
+function srvPaint(id,html){var el=document.getElementById(id);if(el&&el.__html!==html){el.__html=html;el.innerHTML=html;}}
+function khPaint(){srvPaint("khSrv",khBody());}
+async function khLoad(quiet){
+ if(!khActive()||khSt.busy)return;
+ var code=srvCode("khatma"),seq=++khSt.seq,who=profile.id;
+ try{
+  if(code){
+   var rows=await rpc("khatma_by_code",{p_code:code});
+   if(seq!==khSt.seq||!profile||profile.id!==who)return;
+   if(!rows||!rows.length){srvCode("khatma","");khSt.code="";khSt.parts=null;khSt.err="لم تعد هذه الختمة موجودة.";khPaint();return khLoad();}
+   khSt.code=code;khSt.name=rows[0].name;khSt.parts=rows;khSt.err="";
+  }else{
+   /* بشرط صريح: المدير يقرأ كل الختمات، والمعروض هنا ما أنشأه أو شارك فيه هو فقط */
+   var got=await Promise.all([
+    select("khatmas","select=code,name&creator_id=eq."+who+"&order=created_at.desc&limit=5"),
+    select("khatma_parts","select=khatmas(code,name)&user_id=eq."+who+"&limit=60")]);
+   var seen={},list=(got[0]||[]).concat((got[1]||[]).map(function(x){return x.khatmas;})).filter(function(k){
+    if(!k||seen[k.code])return false;seen[k.code]=1;return true;}).slice(0,8);
+   if(seq!==khSt.seq||!profile||profile.id!==who)return;
+   var same=quiet&&khSt.list&&JSON.stringify(khSt.list)===JSON.stringify(list||[]);
+   khSt.code="";khSt.parts=null;khSt.list=list||[];
+   if(same)return; /* لا نعيد رسم النموذج أثناء الكتابة */
+  }
+ }catch(e){
+  if(seq!==khSt.seq)return;
+  if(quiet&&(khSt.parts||khSt.list))return;
+  khSt.err=/khatmas/.test(String(e&&e.message))?"هذه الخدمة لم تُفعَّل على الخادم بعد. جرّب لاحقًا.":srvErr(e);
+ }
+ khPaint();
+}
+async function khDo(fn){
+ if(khSt.busy)return;
+ khSt.busy=true;khSt.seq++;
+ try{await fn();}catch(e){toast(srvErr(e));}
+ khSt.busy=false;
+ await khLoad();
+}
+function khStart(){
+ clearInterval(khSt.timer);
+ khSt.code="";khSt.parts=null;khSt.list=null;khSt.err="";khSt.busy=false;
+ khSt.timer=setInterval(function(){
+  if(!khActive()){clearInterval(khSt.timer);return;}
+  if(!document.hidden&&srvCode("khatma"))khLoad(true);
+ },10000);
+ setTimeout(khLoad,0);
+}
+function khOpen(code){srvCode("khatma",code);khSt.parts=null;khSt.err="";}
+window.khCreate=function(){
+ var name=((document.getElementById("khatmaName")||{}).value||"").trim();
+ khDo(async function(){var k=await rpc("create_khatma",{p_name:name||"ختمتنا"});khOpen(k.code);toast("أُنشئت الختمة، شارك رمزها مع جماعتك");});
+};
+window.khJoin=function(code){
+ code=(code||(document.getElementById("khatmaCode")||{}).value||"").trim().toUpperCase();
  if(!code){toast("اكتب رمز الختمة");return;}
- var k=zadiLocal("khatma",null);
- if(!k||k.code!==code)zadiSave("khatma",{name:"ختمة "+code,code:code,mine:[],done:[]});
- toast("انضممت للختمة "+code+"، اختر أجزاءك");zadiGo("khatma");
+ khDo(async function(){
+  var rows=await rpc("khatma_by_code",{p_code:code});
+  if(!rows||!rows.length){toast("رمز الختمة غير موجود");return;}
+  khOpen(code);
+ });
+};
+window.khLeave=function(){srvCode("khatma","");khSt.parts=null;khSt.list=null;khSt.err="";khSt.busy=false;khSt.seq++;khPaint();khLoad();};
+window.khTap=function(juz){
+ var p=(khSt.parts||[]).filter(function(x){return x.juz===juz;})[0];if(!p||khSt.busy)return;
+ var arg={p_code:khSt.code,p_juz:juz};
+ if(p.done){toast("الجزء "+ar(juz)+" أُنجز");return;}
+ if(p.taken&&!p.mine){toast("الجزء "+ar(juz)+" محجوز لغيرك");return;}
+ if(p.mine){
+  if(!confirm("ترك الجزء "+ar(juz)+" ليحجزه غيرك؟"))return;
+  khDo(async function(){await rpc("release_khatma_part",arg);toast("تركت الجزء "+ar(juz));});
+ }else khDo(async function(){await rpc("claim_khatma_part",arg);buzz(20);toast("حجزت الجزء "+ar(juz));});
+};
+window.khFinish=function(juz){
+ var p=(khSt.parts||[]).filter(function(x){return x.juz===juz;})[0];if(!p||p.done||khSt.busy)return;
+ if(!confirm("هل أتممت قراءة الجزء "+ar(juz)+"؟ لا يمكن التراجع بعد التأكيد."))return;
+ khDo(async function(){await rpc("finish_khatma_part",{p_code:khSt.code,p_juz:juz});
+  zadiLogActivity("khatma");buzz(60);toast("أتممت الجزء "+ar(juz)+"، تقبل الله");});
+};
+/* نقل ختمة قديمة محفوظة على الجهاز إلى الخادم باختيار صاحبها */
+window.khMigrate=function(){
+ var k=zadiLocal("khatma",null);if(!k)return;
+ khDo(async function(){
+  var made=await rpc("create_khatma",{p_name:k.name||"ختمتنا"});khOpen(made.code);
+  var all=(k.mine||[]).concat(k.done||[]).filter(function(j,i,a){return a.indexOf(j)===i;});
+  for(var i=0;i<all.length;i++){
+   await rpc("claim_khatma_part",{p_code:made.code,p_juz:all[i]});
+   if((k.done||[]).indexOf(all[i])>=0)await rpc("finish_khatma_part",{p_code:made.code,p_juz:all[i]});
+  }
+  zadiSave("khatma",null);toast("نُقلت ختمتك، شارك رمزها مع جماعتك");
+ });
+};
+function khBody(){
+ var err=khSt.err?'<div class="card"><p style="margin:0 0 12px;line-height:1.9">'+esc(khSt.err)+'</p><button class="btn ghost" onclick="khRetry()">إعادة المحاولة</button></div>':"";
+ if(srvCode("khatma")){
+  if(!khSt.parts)return err?err+'<button class="btn ghost" onclick="khLeave()">ختمة أخرى</button>':'<div class="card"><p style="margin:0;color:var(--muted)">جارٍ تحميل الختمة…</p></div>';
+  var done=0,mine=[],cells=khSt.parts.map(function(p){
+   if(p.done)done++;if(p.mine)mine.push(p);
+   var st=p.done?"أُنجز":p.mine?"جزؤك":p.taken?"محجوز":"متاح";
+   return '<button class="juz '+(p.done?"done":p.mine?"now":p.taken?"taken":"")+'" onclick="khTap('+p.juz+')" aria-label="الجزء '+ar(p.juz)+' '+st+'">جزء '+ar(p.juz)+'<br><small>'+st+'</small></button>';
+  }).join(""),pct=Math.round(done/30*100);
+  var btns=mine.map(function(p){return p.done?'<span class="pill ok">أتممت الجزء '+ar(p.juz)+'</span>'
+   :'<button class="pill due" onclick="khFinish('+p.juz+')">علّم إتمام الجزء '+ar(p.juz)+'</button>';}).join("");
+  return '<div class="hero"><div class="lab">رمز الختمة '+srvCodeBtn(khSt.code)+'</div><div class="t">'+esc(khSt.name)+'</div>'+
+   '<div class="s">'+(done===30?"اكتملت الختمة، تقبل الله منكم":ar(done)+' من ٣٠ جزءًا · أجزاؤك '+ar(mine.length))+'</div>'+
+   '<div class="hero-prog"><i style="width:'+pct+'%"></i></div></div>'+
+   (btns?'<div class="card"><div class="sec" style="margin:0 0 10px"><h2>أجزاؤك</h2></div><div class="chips" style="margin:0">'+btns+'</div></div>':"")+
+   '<div class="card"><div class="sec" style="margin:0 0 4px"><h2>توزيع الأجزاء الثلاثين</h2></div>'+
+   '<p style="color:var(--muted);line-height:1.9;margin:0 0 12px;font-size:13.5px">اضغط جزءًا متاحًا لحجزه، واضغط جزأك لتركه. ما يحجزه غيرك يظهر هنا وحده.</p>'+
+   '<div class="grid30 khatma-grid">'+cells+'</div></div>'+
+   '<button class="btn ghost" onclick="khLeave()">ختمة أخرى</button>';
+ }
+ if(err)return err;
+ if(!khSt.list)return '<div class="card"><p style="margin:0;color:var(--muted)">جارٍ التحميل…</p></div>';
+ var old=zadiLocal("khatma",null);
+ return (old&&((old.mine||[]).length||(old.done||[]).length)?'<div class="card"><b>ختمة محفوظة على هذا الجهاز</b>'+
+   '<p style="line-height:1.9;color:var(--muted);margin:8px 0 12px">«'+esc(old.name)+'»: انقلها إلى حسابك ليشاركك غيرك فيها.</p>'+
+   '<button class="btn" onclick="khMigrate()">انقلها إلى حسابي</button></div>':"")+
+  (khSt.list.length?'<div class="card"><b>ختماتك</b><div class="chips" style="margin:12px 0 0">'+khSt.list.map(function(k){
+   return '<button class="pill" onclick="khJoin(\''+esc(k.code)+'\')">'+esc(k.name)+'</button>';}).join("")+'</div></div>':"")+
+  '<div class="card form"><label>اسم الختمة<input id="khatmaName" class="field" type="text" maxlength="60" placeholder="ختمة العائلة"></label>'+
+  '<button class="btn petrol" onclick="khCreate()">أنشئ ختمة جديدة</button></div>'+
+  '<div class="card form"><label>رمز ختمة موجودة<input id="khatmaCode" class="field" type="text" dir="ltr" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC123"></label>'+
+  '<button class="btn" onclick="khJoin()">انضم بالرمز</button></div>';
+}
+window.khRetry=function(){khSt.err="";khPaint();khLoad();};
+window.zadiKhatmaCreate=function(){
+ var name=(document.getElementById("khatmaName")||{}).value||"ختمتي";
+ zadiSave("khatma",{name:name,mine:[],done:[]});zadiGo("khatma");
 };
 window.zadiKhatmaToggle=function(juz){
  var k=zadiLocal("khatma",null);if(!k)return;
@@ -13513,14 +13663,14 @@ window.zadiKhatmaDone=function(juz){
  zadiSave("khatma",k);zadiGo("khatma");
 };
 function zadiKhatmaHtml(){
+ if(realMode&&profile){khStart();return zadiHeader("ختمة جماعية","قسّموا الأجزاء الثلاثين بينكم")+'<div id="khSrv">'+khBody()+'</div>';}
  var k=zadiLocal("khatma",null);
- var head=zadiHeader("ختمة جماعية","قسّموا الأجزاء الثلاثين بينكم");
+ var head=zadiHeader("ختمتي","ختمة فردية محفوظة على هذا الجهاز");
  if(!k)return head+
-  '<div class="card form"><label>اسم الختمة<input id="khatmaName" type="text" placeholder="ختمة العائلة"></label>'+
-  '<button class="btn petrol" onclick="zadiKhatmaCreate()">أنشئ ختمة جديدة</button></div>'+
-  '<div class="card form"><label>رمز ختمة موجودة<input id="khatmaCode" type="text" dir="ltr" placeholder="ABC123"></label>'+
-  '<button class="btn" onclick="zadiKhatmaJoin()">انضم بالرمز</button>'+
-  '<p style="line-height:1.9;color:var(--muted);margin:10px 0 0">اختيارك وإتمامك يُحفظ على جهازك الآن؛ مزامنة تقدم الجماعة بين الأجهزة تأتي مع تفعيل الخادم.</p></div>';
+  '<div class="card form"><label>اسم الختمة<input id="khatmaName" class="field" type="text" maxlength="60" placeholder="ختمتي"></label>'+
+  '<button class="btn petrol" onclick="zadiKhatmaCreate()">ابدأ ختمة فردية</button></div>'+
+  '<div class="card"><b>ختمة مع العائلة أو الأصدقاء</b><p style="line-height:1.9;color:var(--muted);margin:8px 0 12px">تقسيم الأجزاء بين أكثر من جوال يحتاج حسابًا، ليرى كل مشارك ما حجزه غيره.</p>'+
+  '<button class="btn" onclick="zadiExitGuest()">تسجيل الدخول</button></div>';
  var cells="";
  for(var j=1;j<=30;j++){
   var mine=k.mine.indexOf(j)>=0,done=k.done.indexOf(j)>=0;
@@ -13529,16 +13679,16 @@ function zadiKhatmaHtml(){
  var mineBtns=k.mine.slice().sort(function(a,b){return a-b;}).map(function(j){
   var done=k.done.indexOf(j)>=0;
   return '<button class="pill '+(done?"ok":"due")+'" onclick="zadiKhatmaDone('+j+')">الجزء '+ar(j)+(done?" ✓ أتممته":" — أتممته")+'</button>';}).join("");
- return head+'<div class="hero"><div class="lab">رمز الغرفة: <b dir="ltr">'+esc(k.code)+'</b></div>'+
+ return head+'<div class="hero"><div class="lab">ختمة فردية</div>'+
   '<div class="t">'+esc(k.name)+'</div>'+
   '<div class="s">'+ar(k.done.length)+' / ٣٠ جزء منجز · '+ar(Math.round(k.done.length/30*100))+'٪ · أجزاؤك '+ar(k.mine.length)+'</div>'+
   '<div class="hero-prog"><i style="width:'+Math.round(k.done.length/30*100)+'%"></i></div></div>'+
   '<div class="card"><div class="sec" style="margin:0 0 4px"><h2>توزيع الأجزاء الثلاثين</h2></div>'+
-  '<p style="color:var(--muted);line-height:1.9;margin:0 0 12px;font-size:13.5px">اختر جزءًا غير محجوز للمشاركة في الختمة، ثم علّم إتمامه من الأسفل.</p>'+
+  '<p style="color:var(--muted);line-height:1.9;margin:0 0 12px;font-size:13.5px">اختر الجزء الذي تقرؤه، ثم علّم إتمامه من الأسفل.</p>'+
   '<div class="grid30 khatma-grid">'+cells+'</div>'+
-  '<div class="legend"><span><i style="background:var(--petrol2)"></i>منجز</span><span><i style="background:var(--orange)"></i>قيد القراءة</span><span><i style="background:#FBF3E2;border:1px solid var(--line)"></i>متاح للحجز</span></div></div>'+
+  '<div class="legend"><span><i style="background:var(--petrol2)"></i>منجز</span><span><i style="background:var(--orange)"></i>قيد القراءة</span><span><i style="background:#FBF3E2;border:1px solid var(--line)"></i>لم يبدأ</span></div></div>'+
   (mineBtns?'<div class="chips">'+mineBtns+'</div>':"")+
-  '<button class="btn ghost" onclick="zadiSave(\'khatma\',null);zadiGo(\'khatma\')">ترك هذه الختمة</button>';
+  '<button class="btn ghost" onclick="zadiSave(\'khatma\',null);zadiGo(\'khatma\')">ابدأ ختمة أخرى</button>';
 }
 window.zadiKidsToggle=function(){
  zadiState.kids=!zadiState.kids;
@@ -13625,7 +13775,7 @@ function zadiSettingsHtml(){
 function zadiAboutHtml(){
  return zadiHeader("عن التطبيق والتراخيص","رفيق")+
   '<div class="card" style="text-align:center;padding:28px 20px"><img src="zadi-logo.png" alt="" style="width:92px;height:92px;object-fit:contain">'+
-  '<div><span class="pill ok">الإصدار '+ar("1.1.12")+'</span></div></div>'+
+  '<div><span class="pill ok">الإصدار '+ar(appVersionName())+'</span></div></div>'+
   '<div class="card"><b style="color:var(--petrol);font-size:16.5px">تطبيق مجاني بالكامل — صدقة جارية، بلا إعلانات ولا اشتراكات</b>'+
   '<p style="line-height:2;color:var(--muted);margin:8px 0 0">مشروع وقفي خالص لوجه الله تعالى، متاح للجميع مجانًا دون أي مقابل مادي أو إعلانات تجارية.</p></div>'+
   '<div class="card" style="padding:6px 8px;display:flex;flex-direction:column">'+
@@ -14959,27 +15109,78 @@ window.listenStop=function(){
  listenSetStatus("توقف التسميع. اضغط تابع التسميع للمتابعة، أو إنهاء لعرض النتيجة","idle");
  listenShow();
 };
-/* معركة الحفظ: تحدي محلي/رابط مع صديق، من يخلص ورده الأول */
-window.battleStart=function(){
- var b={id:Math.random().toString(36).slice(2,8).toUpperCase(),at:Date.now(),doneAt:null};
- zadiSave("battle",b);creativeShow("معركة الحفظ",battleHtml());
+/* معركة الحفظ: تحدٍّ حقيقي بين حسابين برمز، من ينهي ورده أولًا */
+var btSt={b:null,err:"",busy:false,seq:0,timer:null};
+function btActive(){return realMode&&profile&&!!document.getElementById("btSrv");}
+function btPaint(){srvPaint("btSrv",btBody());}
+async function btLoad(quiet){
+ if(!btActive()||btSt.busy)return;
+ var code=srvCode("battle"),seq=++btSt.seq,who=profile.id;
+ if(!code){btSt.b=null;if(!quiet)btPaint();return;}
+ try{
+  var rows=await select("battles","select=*&code=eq."+encodeURIComponent(code));
+  if(seq!==btSt.seq||!profile||profile.id!==who)return;
+  if(rows&&rows[0]){btSt.b=rows[0];btSt.err="";}
+  else{srvCode("battle","");btSt.b=null;btSt.err="";}
+ }catch(e){
+  if(seq!==btSt.seq||(quiet&&btSt.b))return;
+  btSt.err=/battles/.test(String(e&&e.message))?"هذه الخدمة لم تُفعَّل على الخادم بعد. جرّب لاحقًا.":srvErr(e);
+ }
+ btPaint();
+}
+async function btDo(fn){
+ if(btSt.busy)return;
+ btSt.busy=true;btSt.seq++;btSt.err="";
+ try{btSt.b=await fn();srvCode("battle",btSt.b.code);}catch(e){toast(srvErr(e));}
+ btSt.busy=false;btPaint();
+}
+window.battleStart=function(){btDo(function(){return rpc("create_battle",{});});};
+window.battleJoin=function(){
+ var code=((document.getElementById("battleCode")||{}).value||"").trim().toUpperCase();
+ if(!code){toast("اكتب رمز التحدي");return;}
+ btDo(function(){return rpc("join_battle",{p_code:code});});
 };
 window.battleDone=function(){
- var b=zadiLocal("battle",null);if(!b)return;
- b.doneAt=Date.now();zadiSave("battle",b);
- logActivity&&logActivity("self");creativeShow("معركة الحفظ",battleHtml());
+ if(!btSt.b||!confirm("هل أنهيت وردك؟ لا يمكن التراجع بعد التأكيد."))return;
+ btDo(async function(){var b=await rpc("finish_battle",{p_code:btSt.b.code});logActivity("self");buzz(60);return b;});
 };
+window.battleLeave=function(){srvCode("battle","");btSt.b=null;btSt.err="";btSt.seq++;btPaint();};
+window.battleRetry=function(){btSt.err="";btPaint();btLoad();};
+function btGap(a,b){
+ var m=Math.max(1,Math.round(Math.abs(new Date(a)-new Date(b))/60000));
+ return m<60?"بفارق "+ar(m)+" دقيقة":"بفارق "+ar(Math.floor(m/60))+" ساعة"+(m%60?" و"+ar(m%60)+" دقيقة":"");
+}
+function btBody(){
+ var card=function(x){return '<div class="feat8-card"><h3>معركة الحفظ</h3>'+x+'</div>';};
+ if(btSt.err)return card('<p>'+esc(btSt.err)+'</p><button class="btn petrol" onclick="battleRetry()">إعادة المحاولة</button>');
+ var b=btSt.b,again='<button class="btn ghost" onclick="battleLeave()">تحدٍّ آخر</button>';
+ if(!b&&srvCode("battle"))return card('<p>جارٍ تحميل التحدي…</p>');
+ if(!b)return card('<p>تحدَّ صديقًا: من ينهي ورده أولًا؟ أنشئ التحدي وأعطه الرمز، وتظهر النتيجة عندكما معًا.</p>'+
+   '<button class="btn petrol" onclick="battleStart()">أنشئ تحديًا</button>')+
+  '<div class="feat8-card"><h3>عندي رمز تحدٍّ</h3><input id="battleCode" type="text" dir="ltr" maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="ABC123" aria-label="رمز التحدي">'+
+   '<button class="btn petrol" onclick="battleJoin()">انضم إلى التحدي</button></div>';
+ var creator=b.creator_id===profile.id,mine=creator?b.creator_done_at:b.opponent_done_at,his=creator?b.opponent_done_at:b.creator_done_at;
+ var code='<p>رمز التحدي '+srvCodeBtn(b.code)+'</p>';
+ if(!b.opponent_id)return card(code+'<p>بانتظار انضمام صديقك. أعطه الرمز ليكتبه في الشاشة نفسها من حسابه.</p>'+again);
+ if(mine&&his){
+  var d=new Date(mine)-new Date(his);
+  return card('<p><b>'+(d===0?"أنهيتما معًا":d<0?"سبقتَ صديقك "+btGap(mine,his):"سبقك صديقك "+btGap(mine,his))+'</b></p><p>بارك الله في حفظكما.</p>'+
+   '<button class="btn petrol" onclick="battleLeave()">تحدٍّ جديد</button>');
+ }
+ if(mine)return card(code+'<p><b>أنهيت وردك أولًا.</b> بانتظار صديقك.</p>'+again);
+ return card(code+'<p>'+(his?"<b>أنهى صديقك ورده.</b> أكمل وردك ثم علّم الإتمام.":"التحدي جارٍ بينكما. أكمل وردك ثم علّم الإتمام.")+'</p>'+
+  '<button class="btn petrol" onclick="battleDone()">أنهيت وردي</button>'+again);
+}
 function battleHtml(){
- var b=zadiLocal("battle",null);
- if(!b)return '<div class="feat8-card"><h3>معركة الحفظ</h3><p>تحدَّ صديقًا: من يخلص ورده الأول؟ '+
-  'أنشئ التحدي وشارك رمزه، وكل واحد يعلّم إتمامه في جهازه ويقارن الوقت.</p>'+
-  '<button class="btn petrol" onclick="battleStart()">أنشئ تحديًا</button></div>';
- var mins=b.doneAt?Math.max(1,Math.round((b.doneAt-b.at)/60000)):null;
- return '<div class="feat8-card"><h3>معركة الحفظ</h3><p>رمز التحدي: <b dir="ltr">'+esc(b.id)+'</b></p>'+
-  (b.doneAt?'<p>خلصت وردك في '+ar(mins)+' دقيقة. قارن مع صديقك!</p>'+
-   '<button class="btn petrol" onclick="battleStart()">تحدٍّ جديد</button>'
-  :'<p>التحدي جارٍ من '+ar(Math.max(0,Math.round((Date.now()-b.at)/60000)))+' دقيقة. أكمل وردك ثم علّم الإتمام.</p>'+
-   '<button class="btn petrol" onclick="battleDone()">خلصت وردي</button>')+'</div>';
+ if(!(realMode&&profile))return '<div class="feat8-card"><h3>معركة الحفظ</h3><p>تحدَّ صديقًا: من ينهي ورده أولًا؟ يحتاج التحدي حسابًا لكل منكما لتظهر النتيجة عند الطرفين.</p>'+
+  '<button class="btn petrol" onclick="creativeClose();zadiExitGuest()">تسجيل الدخول</button></div>';
+ clearInterval(btSt.timer);btSt.b=null;btSt.err="";btSt.busy=false;
+ btSt.timer=setInterval(function(){
+  if(!btActive()){clearInterval(btSt.timer);return;}
+  if(!document.hidden&&btSt.b)btLoad(true);
+ },10000);
+ setTimeout(btLoad,0);
+ return '<div id="btSrv">'+btBody()+'</div>';
 }
 /* صوتك في الأذكار: تسجيل نيتف على الجهاز (MediaRecorder عبر الجسر) —
    getUserMedia في WebView لا يستجيب على أجهزة كثيرة، فالنيتف أولًا */
