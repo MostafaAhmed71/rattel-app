@@ -4,6 +4,8 @@
 //   FCM_SERVICE_ACCOUNT = محتوى JSON لمفتاح حساب خدمة Firebase كاملًا
 //                         (Project settings → Service accounts → Generate new private key)
 // SUPABASE_URL و SUPABASE_SERVICE_ROLE_KEY يوفّرهما Supabase تلقائيًا.
+// النداء مقبول فقط بمفتاح service_role (المحفوظ في Vault باسم fcm_function_key).
+// خيار Verify JWT وحده لا يكفي: يقبل anon key العام الموجود داخل التطبيق.
 // لا يوضع مفتاح حساب الخدمة في التطبيق ولا في Git ولا يُرسل في الشات أبدًا.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -61,8 +63,33 @@ async function getAccessToken(serviceAccount: any): Promise<string> {
   return json.access_token;
 }
 
+// مقارنة بزمن ثابت عبر بصمتي SHA-256 حتى لا يكشف زمن الرد شيئًا من المفتاح
+async function sameSecret(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [x, y] = (await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ])).map((d) => new Uint8Array(d));
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
+
+async function isTrustedCaller(req: Request): Promise<boolean> {
+  const expected = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+  const given = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!expected || !given) return false;
+  return await sameSecret(given, expected);
+}
+
 Deno.serve(async (req) => {
   try {
+    // قبل قراءة أي شيء من الطلب: لا يُقبل إلا نداء قاعدة البيانات
+    if (!(await isTrustedCaller(req))) {
+      console.error("send-push: rejected, caller key is not the service_role key");
+      return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
+    }
+
     const payload = await req.json();
     // صيغة Database Webhook / Trigger: { record: {...} } أو الإشعار نفسه مباشرة
     const n = payload.record ?? payload;
