@@ -63,30 +63,37 @@ async function getAccessToken(serviceAccount: any): Promise<string> {
   return json.access_token;
 }
 
-// مقارنة بزمن ثابت عبر بصمتي SHA-256 حتى لا يكشف زمن الرد شيئًا من المفتاح
-async function sameSecret(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const [x, y] = (await Promise.all([
-    crypto.subtle.digest("SHA-256", enc.encode(a)),
-    crypto.subtle.digest("SHA-256", enc.encode(b)),
-  ])).map((d) => new Uint8Array(d));
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
+async function sha256(value: string): Promise<string> {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+// بصمة آخر مفتاح تأكدنا منه، حتى لا نسأل الخادم مع كل إشعار
+let trusted = { hash: "", until: 0 };
+
+// لا نقارن المفتاح حرفيًا بـ SUPABASE_SERVICE_ROLE_KEY: للمشروع أكثر من مفتاح سري
+// صحيح، وقيمة المتغير قد تختلف عن المحفوظ في Vault مع أن الاثنين صالحان.
+// نسأل خادم Supabase نفسه: هذا المسار لا يفتحه إلا مفتاح سري صحيح، ويرفض
+// anon وحسابات المستخدمين (403) والمفاتيح المزورة (401).
 async function isTrustedCaller(req: Request): Promise<boolean> {
-  const expected = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
   const given = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
-  if (!expected || !given) return false;
-  return await sameSecret(given, expected);
+  if (!given) return false;
+  const hash = await sha256(given);
+  if (hash === trusted.hash && Date.now() < trusted.until) return true;
+  const res = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/admin/users?page=1&per_page=1`, {
+    headers: { apikey: given, Authorization: `Bearer ${given}` },
+  });
+  await res.body?.cancel();
+  if (res.status !== 200) return false;
+  trusted = { hash, until: Date.now() + 10 * 60 * 1000 };
+  return true;
 }
 
 Deno.serve(async (req) => {
   try {
     // قبل قراءة أي شيء من الطلب: لا يُقبل إلا نداء قاعدة البيانات
     if (!(await isTrustedCaller(req))) {
-      console.error("send-push: rejected, caller key is not the service_role key");
+      console.error("send-push: rejected, caller key is not a valid service key");
       return new Response(JSON.stringify({ error: "forbidden" }), { status: 403 });
     }
 
