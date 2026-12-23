@@ -9,7 +9,7 @@
 --   * دعوات أحادية الاستخدام صالحة 7 أيام، يُخزَّن تجزئة SHA-256 للرمز فقط.
 --   * 3 خطط مستقلة: مراجعة أساسية / حفظ جديد / مراجعة بعيدة (تُنشأ تلقائيًا).
 --   * الورد مقفول، الطالب يطلب التسميع، المعلم وحده يعتمد أو يطلب الإعادة.
---   * خطأ مفتوح/مصحَّح غير معتمد يحجب اعتماد الإتقان.
+--   * الخطأ المفتوح لا يحجب اعتماد الإتقان: يبقى مسجلًا ويدخل في الدرجة.
 --   * مراجعة بعيدة مستحقة تحجب اعتماد أوراد الخطط الأخرى.
 --   * Row Level Security على كل جدول: الطالب بياناته، المعلم طلابه، المدير الكل.
 --   * العمليات الحساسة دوال security definer فقط؛ لا تحديث مباشر للأوراد.
@@ -455,7 +455,7 @@ BEGIN
     RETURN v_ward;
 END $$;
 
--- اعتماد الإتقان: معلم الطالب فقط، بلا خطأ مفتوح، وبلا مراجعة بعيدة مستحقة.
+-- اعتماد الإتقان: معلم الطالب فقط، وبلا مراجعة بعيدة مستحقة (الأخطاء لا تحجبه).
 -- يفتح الورد التالي، ويفعّل المراجعة البعيدة بعد إتقان ~3 أجزاء أساسية.
 CREATE OR REPLACE FUNCTION public.approve_ward(p_ward_id UUID, p_note TEXT DEFAULT NULL)
 RETURNS public.wards
@@ -473,10 +473,6 @@ BEGIN
     END IF;
     IF v_ward.status <> 'requested' THEN
         RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
-    END IF;
-    IF EXISTS (SELECT 1 FROM public.errors
-               WHERE ward_id = p_ward_id AND status IN ('open', 'corrected')) THEN
-        RAISE EXCEPTION 'يوجد خطأ مفتوح يحجب اعتماد الإتقان';
     END IF;
     SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
     IF v_plan.type <> 'far_review' AND EXISTS (
@@ -1486,7 +1482,7 @@ BEGIN
 END $$;
 
 -- اعتماد الإتقان: معلم الطالب/المدير، أو صاحب «رفيقي» لورده وحده.
--- حجب الخطأ المفتوح والمراجعة البعيدة المستحقة كما هو دون تغيير.
+-- حجب المراجعة البعيدة المستحقة كما هو، والأخطاء لا تحجب الاعتماد.
 CREATE OR REPLACE FUNCTION public.approve_ward(p_ward_id UUID, p_note TEXT DEFAULT NULL)
 RETURNS public.wards
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -1505,10 +1501,6 @@ BEGIN
     END IF;
     IF v_ward.status <> 'requested' THEN
         RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
-    END IF;
-    IF EXISTS (SELECT 1 FROM public.errors
-               WHERE ward_id = p_ward_id AND status IN ('open', 'corrected')) THEN
-        RAISE EXCEPTION 'يوجد خطأ مفتوح يحجب اعتماد الإتقان';
     END IF;
     SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
     IF v_plan.type <> 'far_review' AND EXISTS (
@@ -1578,7 +1570,7 @@ BEGIN
 END $$;
 
 -- تصحيح الخطأ: طالب مع معلم ينتظر اعتماد معلمه كما هو؛ صاحب «رفيقي»
--- لا معلم له فيُعتمد تصحيحه مباشرة حتى لا يحجب اعتماد ورده للأبد.
+-- لا معلم له فيُعتمد تصحيحه مباشرة.
 CREATE OR REPLACE FUNCTION public.correct_error(p_error_id UUID)
 RETURNS public.errors
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -2078,10 +2070,6 @@ BEGIN
     IF v_ward.status <> 'requested' THEN
         RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
     END IF;
-    IF EXISTS (SELECT 1 FROM public.errors
-               WHERE ward_id = p_ward_id AND status IN ('open', 'corrected')) THEN
-        RAISE EXCEPTION 'يوجد خطأ مفتوح يحجب اعتماد الإتقان';
-    END IF;
     SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
     IF v_plan.type <> 'far_review' AND EXISTS (
         SELECT 1 FROM public.wards w JOIN public.plans p ON p.id = w.plan_id
@@ -2399,10 +2387,6 @@ BEGIN
     END IF;
     IF v_ward.status <> 'requested' THEN
         RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
-    END IF;
-    IF EXISTS (SELECT 1 FROM public.errors
-               WHERE ward_id = p_ward_id AND status IN ('open', 'corrected')) THEN
-        RAISE EXCEPTION 'يوجد خطأ مفتوح يحجب اعتماد الإتقان';
     END IF;
     SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
     IF v_plan.type <> 'far_review' AND EXISTS (
@@ -2958,7 +2942,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.correct_error(UUID) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.correct_error(UUID) TO authenticated;
 
--- اعتماد الورد: نفس القواعد، مع رسالة حجب تفرّق بين المفتوح والمصحَّح.
+-- اعتماد الورد حتى مع أخطاء مسجلة: الأخطاء تبقى وتدخل في الدرجة ولا تحجب.
 CREATE OR REPLACE FUNCTION public.approve_ward(p_ward_id UUID, p_note TEXT DEFAULT NULL)
 RETURNS public.wards
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -2968,7 +2952,6 @@ DECLARE
     v_today DATE := (now() AT TIME ZONE 'Asia/Riyadh')::DATE;
     v_mastered INT;
     v_self BOOLEAN;
-    v_open INT; v_corrected INT;
 BEGIN
     SELECT * INTO v_ward FROM public.wards WHERE id = p_ward_id FOR UPDATE;
     IF NOT FOUND THEN RAISE EXCEPTION 'الورد غير موجود'; END IF;
@@ -2978,16 +2961,6 @@ BEGIN
     END IF;
     IF v_ward.status <> 'requested' THEN
         RAISE EXCEPTION 'الورد ليس بانتظار الاعتماد';
-    END IF;
-    SELECT COUNT(*) FILTER (WHERE status = 'open'),
-           COUNT(*) FILTER (WHERE status = 'corrected')
-      INTO v_open, v_corrected
-      FROM public.errors WHERE ward_id = p_ward_id;
-    IF v_open > 0 THEN
-        RAISE EXCEPTION 'يوجد % خطأ مفتوح على هذا الورد يحجب اعتماد الإتقان', v_open;
-    END IF;
-    IF v_corrected > 0 THEN
-        RAISE EXCEPTION 'صحّح الطالب % خطأ وينتظر اعتمادك للتصحيح من جلسة التسميع قبل اعتماد الورد', v_corrected;
     END IF;
     SELECT * INTO v_plan FROM public.plans WHERE id = v_ward.plan_id;
     IF v_plan.type <> 'far_review' AND EXISTS (
