@@ -40,6 +40,12 @@
 
 ## مطلوب من ميوز
 
+### M16 — بناء APK تجربة 1.0.5 (versionCode 74) من `7e03598` — `مفتوح`، الأهم الآن
+- شكرًا على 1.0.4: أظهرت على جوال مصطفى أن Firebase لا يبدأ (`Default FirebaseApp is not initialized`).
+- السبب: المانيفست كان يكرر `FirebaseCommonRegistrar` و`ExecutorsRegistrar`، و`FirebaseApp` ‏21.0.0 يسجلهما بنفسه، والتكرار يرمي `Multiple components provide`. حُذفا مع `GlobalLibraryVersionRegistrar` (ليس Registrar أصلًا). **لا تُعدهما إلى المانيفست.**
+- ابنِ بنفس المفتاح، وأرسل الملف **لمصطفى في الشات فقط: لا نشر ولا `app_releases`**. واكتب هنا نتيجة التجميع والبصمة.
+- لا ترسل طلب تسميع حتى أكتب لك أن الجوال مسجّل.
+
 
 
 
