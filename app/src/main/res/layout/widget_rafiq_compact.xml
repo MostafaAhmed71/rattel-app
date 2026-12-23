@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- تخطيط مضغوط آمن للإضافة بأي مقاس: عناصر RemoteViews مدعومة فقط.
+     عند تكبير الويدجت يبدّل المزود للتخطيط الكامل widget_rafiq. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:layoutDirection="rtl" android:orientation="vertical" android:padding="14dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="42dp" android:layout_height="42dp" android:background="@drawable/widget_logo_bg" android:contentDescription="رفيق" android:padding="4dp" android:src="@mipmap/ic_launcher" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="9dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="رفيق" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_city" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="رفحاء" android:textColor="#D2E6E8" android:textSize="12sp" />
+        </LinearLayout>
+        <TextView android:id="@+id/widget_hijri" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_pill_bg" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="6dp" android:paddingBottom="6dp" android:text="السبت ١٠ رجب" android:textColor="#FFF8EC" android:textSize="12sp" android:textStyle="bold" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="6dp" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="الصلاة القادمة" android:textColor="#FF9A3D" android:textSize="14sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_next_name" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="الفجر" android:textColor="#FFFFFF" android:textSize="40sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_next_time" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="الأذان ٥:٢٨ ص" android:textColor="#D2E6E8" android:textSize="16sp" android:textStyle="bold" />
+        </LinearLayout>
+        <ImageView android:id="@+id/widget_countdown_ring" android:layout_width="104dp" android:layout_height="104dp" android:contentDescription="المتبقي للأذان" />
+    </LinearLayout>
+    <ProgressBar android:id="@+id/widget_progress" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="7dp" android:max="100" android:progress="35" android:progressDrawable="@drawable/widget_progress" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/widget_ward_title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="وردك اليوم" android:textColor="#FFFFFF" android:textSize="17sp" android:textStyle="bold" />
+            <TextView android:id="@+id/widget_ward_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="أكمل من حيث وقفت" android:textColor="#D2E6E8" android:textSize="12sp" />
+        </LinearLayout>
+        <TextView android:id="@+id/widget_ward_button" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/widget_button_bg" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingTop="10dp" android:paddingBottom="10dp" android:text="أكمل وردك" android:textColor="#FFFFFF" android:textSize="14sp" android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

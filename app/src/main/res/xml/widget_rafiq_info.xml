@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- يُضاف افتراضيًا 4×5 بالتخطيط الكامل المعتمد v6، مع مقاس أدنى
+     صغير (250×110) حتى لا تفشل الإضافة؛ وعند تصغيره فعلًا يبدّل
+     المزود للمضغوط، وعند تكبيره يعود للكامل. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="110dp"
+    android:minResizeWidth="180dp" android:minResizeHeight="110dp"
+    android:maxResizeWidth="500dp" android:maxResizeHeight="560dp"
+    android:targetCellWidth="4" android:targetCellHeight="5"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/widget_rafiq"
+    android:previewLayout="@layout/widget_rafiq"
+    android:previewImage="@mipmap/ic_launcher"
+    android:description="@string/widget_description"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen" />

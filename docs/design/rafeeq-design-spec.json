@@ -12,21 +12,21 @@
   "brand_identity": {
     "logo": {
       "type": "symbol_only",
-      "description": "Petrol teal (#055E5B) mihrab arch embracing rising pages of light, an orange (#FE7A08) diamond dot above, and an open book below on ivory background.",
+      "description": "Petrol teal (#0E6572) mihrab arch embracing rising pages of light, an orange (#FE7A08) diamond dot above, and an open book below on ivory background.",
       "rules": [
         "Never display app name or tagline beneath the logo",
         "Use symbol-only in app icon, splash, login, and all headers"
       ]
     },
     "colors": {
-      "primary": "#055E5B",
-      "primary_deep": "#03403E",
+      "primary": "#0E6572",
+      "primary_deep": "#094F58",
       "accent_orange": "#FE7A08",
       "background_ivory": "#FFF8EC",
       "surface_white": "#FFFFFF",
       "muted_gold": "#C9A227",
       "border_hairline": "#E8E2D5",
-      "text_primary": "#03403E",
+      "text_primary": "#094F58",
       "text_secondary": "#526665",
       "status_error": "#D94336",
       "status_success": "#0E7A5F"

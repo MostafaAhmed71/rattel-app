@@ -1,0 +1,372 @@
+{
+ "stories": [
+  {
+   "n": 1,
+   "title": "أصحاب الكهف",
+   "cat": "qasas",
+   "id": "1TzRVrqy1oieq7IEXTEZlOgWRJZocJbIJ",
+   "dur": 131,
+   "size": 23102955
+  },
+  {
+   "n": 2,
+   "title": "سليمان والنملة",
+   "cat": "anbiya",
+   "id": "1QcTGK21WKYP-7ZdxZZ5CBiLXDLUj_kK4",
+   "dur": 114,
+   "size": 65573044
+  },
+  {
+   "n": 3,
+   "title": "أصحاب الأخدود",
+   "cat": "qasas",
+   "id": "1GW81VtrFcCSSPnOW8W28ju4XF50u9h4Z",
+   "dur": 118,
+   "size": 43832980
+  },
+  {
+   "n": 4,
+   "title": "صاحب الجنتين",
+   "cat": "qasas",
+   "id": "1nWeEfY_rcLz7NpeTMfQwOT77RNiSkjy2",
+   "dur": 92,
+   "size": 50692664
+  },
+  {
+   "n": 5,
+   "title": "أصحاب السبت",
+   "cat": "qasas",
+   "id": "1WyTSnUrGWC9gm2O3gMDjg6uEipPRy_xH",
+   "dur": 91,
+   "size": 44405808
+  },
+  {
+   "n": 6,
+   "title": "قارون وكنوزه",
+   "cat": "qasas",
+   "id": "1d9qD7NJQFmrTvbrSlbqYhy4hQCb_tXe7",
+   "dur": 109,
+   "size": 55568639
+  },
+  {
+   "n": 7,
+   "title": "طالوت وجالوت",
+   "cat": "qasas",
+   "id": "1iKFVAcJMRKP1k_0NXXuIasE8SBJ7t_O9",
+   "dur": 107,
+   "size": 55019815
+  },
+  {
+   "n": 8,
+   "title": "أصحاب الفيل",
+   "cat": "qasas",
+   "id": "1A-eYCCQQwmIeUox7hBK7BZJAufQhnbjn",
+   "dur": 83,
+   "size": 22952755
+  },
+  {
+   "n": 9,
+   "title": "يونس في بطن الحوت",
+   "cat": "anbiya",
+   "id": "14gpNIZVaY_bYHTQ3m92AJo_Ix7xzoPmn",
+   "dur": 95,
+   "size": 19178433
+  },
+  {
+   "n": 10,
+   "title": "موسى والخضر",
+   "cat": "anbiya",
+   "id": "1oH4xoJ9SUL8B2LdjMFyGjCFOO6wYyhbV",
+   "dur": 92,
+   "size": 21801708
+  },
+  {
+   "n": 11,
+   "title": "يوسف والبئر ثم الملك",
+   "cat": "anbiya",
+   "id": "1GPCWzDAeePm4A2XWXTP8UmGGUuCVU_f4",
+   "dur": 104,
+   "size": 23326284
+  },
+  {
+   "n": 12,
+   "title": "نوح والسفينة",
+   "cat": "anbiya",
+   "id": "1dcmPTvIJsBK0qAAp0zbcLjNXHzPwdNNR",
+   "dur": 108,
+   "size": 23053485
+  },
+  {
+   "n": 13,
+   "title": "إبراهيم وتحطيم الأصنام",
+   "cat": "anbiya",
+   "id": "1gByCrfHDb1vpg37hLlgDjVMWyLYoe9ff",
+   "dur": 103,
+   "size": 23826961
+  },
+  {
+   "n": 14,
+   "title": "مريم والمحراب",
+   "cat": "qasas",
+   "id": "148B5Ai1h9r3_7GoP8uJph8bWIBdXwhpx",
+   "dur": 115,
+   "size": 29776807
+  },
+  {
+   "n": 15,
+   "title": "عيسى والمائدة",
+   "cat": "anbiya",
+   "id": "1QxCuJqkZ0Sqj0oa4o5tpviJCgh0Sx5HP",
+   "dur": 93,
+   "size": 19047871
+  },
+  {
+   "n": 16,
+   "title": "أيوب والصبر",
+   "cat": "anbiya",
+   "id": "1Uk5pyOnBc9dmJW36MkNoDjI1-4c7gN4p",
+   "dur": 79,
+   "size": 24945009
+  },
+  {
+   "n": 17,
+   "title": "زكريا ويحيى",
+   "cat": "anbiya",
+   "id": "1kwBw-E8rRlSSMgafeRoWGlPcIjntSDVq",
+   "dur": 89,
+   "size": 16760788
+  },
+  {
+   "n": 18,
+   "title": "لقمان ووصاياه لابنه",
+   "cat": "qasas",
+   "id": "1bIa0bSdKmiAweeJAJQpBpetODZb3PNCU",
+   "dur": 88,
+   "size": 26475857
+  },
+  {
+   "n": 19,
+   "title": "ذو القرنين ويأجوج ومأجوج",
+   "cat": "qasas",
+   "id": "1hyKS5iO-ffTIcXXekmbp5QN6LVcjnu5O",
+   "dur": 91,
+   "size": 21215573
+  },
+  {
+   "n": 20,
+   "title": "أصحاب الرس",
+   "cat": "qasas",
+   "id": "1j3YhaoC_Sx4Gvc6Jqgc21vWurv-mWbKa",
+   "dur": 64,
+   "size": 17361707
+  },
+  {
+   "n": 21,
+   "title": "بلال بن رباح والأذان",
+   "cat": "sahaba",
+   "id": "1PX74HaUZblIadIh10KNzG9DE3_E-9e6i",
+   "dur": 80,
+   "size": 15516284
+  },
+  {
+   "n": 22,
+   "title": "أسيد بن حضير والملائكة",
+   "cat": "sahaba",
+   "id": "1BdHx0bPc5wLS08RAj1RLSbaqtxtIBITM",
+   "dur": 70,
+   "size": 16257671
+  },
+  {
+   "n": 23,
+   "title": "رفيدة الأسلمية",
+   "cat": "sahaba",
+   "id": "1xJ_FohMgNjdO7szXhqAjCUXpQ5pw1ucQ",
+   "dur": 67,
+   "size": 17395535
+  },
+  {
+   "n": 24,
+   "title": "أم حرام بنت ملحان",
+   "cat": "sahaba",
+   "id": "1ysGHpxOKJG7iEtfKr7dq_RF9f8Xz3gBz",
+   "dur": 78,
+   "size": 18216677
+  },
+  {
+   "n": 25,
+   "title": "سلمان الفارسي رضي الله عنه",
+   "cat": "sahaba",
+   "id": "1x8iqG-vreF7flnNT6h2oVa8xBqBcz0WY",
+   "dur": 94,
+   "size": 23735369
+  },
+  {
+   "n": 26,
+   "title": "مصعب بن عمير رضي الله عنه",
+   "cat": "sahaba",
+   "id": "1T2OEcso4TJf5jXmJLdhpEkrHOJM9gmRH",
+   "dur": 86,
+   "size": 17537713
+  },
+  {
+   "n": 27,
+   "title": "حمزة بن عبد المطلب رضي الله عنه",
+   "cat": "sahaba",
+   "id": "1YPxkybBcbTruwsRVFsrWmZvjTOc8N3nm",
+   "dur": 84,
+   "size": 14238993
+  },
+  {
+   "n": 28,
+   "title": "خديجة بنت خويلد رضي الله عنها",
+   "cat": "sahaba",
+   "id": "1kY48lPH7Bw-ZMuIXhvTW0T2Na-_MfeBp",
+   "dur": 91,
+   "size": 20607946
+  },
+  {
+   "n": 29,
+   "title": "أبو بكر في الغار رضي الله عنه",
+   "cat": "sahaba",
+   "id": "1lHEy-JK8jR52cZ5DeBR24pVuYv4JBsIV",
+   "dur": 85,
+   "size": 21275609
+  },
+  {
+   "n": 30,
+   "title": "عمر بن الخطاب والعدل رضي الله عنه",
+   "cat": "sahaba",
+   "id": "16_Egssx_k6Qg7i9KHVC14L2oUKSGBgWv",
+   "dur": 85,
+   "size": 17653062
+  },
+  {
+   "n": 31,
+   "title": "هود وقوم عاد",
+   "cat": "anbiya",
+   "id": "1ovy3I9D_M_JUeN-zPjMUZEx7iM-LxvWF",
+   "dur": 85,
+   "size": 15732759
+  },
+  {
+   "n": 32,
+   "title": "صالح وناقة ثمود",
+   "cat": "anbiya",
+   "id": "1wVS8MPqzJsxtlpaYT8wYUPDz-RjzrwVc",
+   "dur": 83,
+   "size": 18902446
+  },
+  {
+   "n": 33,
+   "title": "شعيب وأهل مدين",
+   "cat": "anbiya",
+   "id": "1YRUYa5dTP7Jz7bqktY-xNGHPX46csTDD",
+   "dur": 73,
+   "size": 19216471
+  },
+  {
+   "n": 34,
+   "title": "لوط وقومه",
+   "cat": "anbiya",
+   "id": "13VQvj8AlSXD1d6cvzOPQFZ6z62zEPG33",
+   "dur": 83,
+   "size": 18544468
+  },
+  {
+   "n": 35,
+   "title": "إسماعيل والذبح وبناء الكعبة",
+   "cat": "anbiya",
+   "id": "1Rp05u-XQgroYTCTY9DIqxeMrZMP3EUht",
+   "dur": 79,
+   "size": 17070585
+  },
+  {
+   "n": 36,
+   "title": "هاجر وبئر زمزم",
+   "cat": "qasas",
+   "id": "1Hd91CvTk8G-OFU4gzIXF48ojpNrwnObf",
+   "dur": 87,
+   "size": 33424250
+  },
+  {
+   "n": 37,
+   "title": "آسية امرأة فرعون",
+   "cat": "qasas",
+   "id": "1LTsBiuJb4j7CMfjMaXAtvrkJHKJVPixT",
+   "dur": 83,
+   "size": 17378762
+  },
+  {
+   "n": 38,
+   "title": "ماشطة بنت فرعون",
+   "cat": "qasas",
+   "id": "1wyYcq9KCP9oK7FiABYzcL9QXGRiW4J45",
+   "dur": 94,
+   "size": 18610013
+  },
+  {
+   "n": 39,
+   "title": "أصحاب الجنة",
+   "cat": "qasas",
+   "id": "1DhsMwm78kbXyfsT8Vwz-9mJjwuL3GOoF",
+   "dur": 86,
+   "size": 26406790
+  },
+  {
+   "n": 40,
+   "title": "الرجل المؤمن من آل فرعون",
+   "cat": "qasas",
+   "id": "1hLujAcVdCCX8EljOuFyYUwzLgjYGmjFq",
+   "dur": 80,
+   "size": 18958428
+  },
+  {
+   "n": 47,
+   "title": "مؤمن آل يس",
+   "cat": "qasas",
+   "id": "1-QgcLHTd7ruUDjRDE5hwYh6TLvbL7u31",
+   "dur": 80,
+   "size": 17860726
+  },
+  {
+   "n": 48,
+   "title": "بقرة بني إسرائيل",
+   "cat": "qasas",
+   "id": "1y5zUvvI7GdJ_7WsMCE8FOqdWz-xsu7H4",
+   "dur": 90,
+   "size": 17022405
+  },
+  {
+   "n": 49,
+   "title": "السامري والعجل",
+   "cat": "qasas",
+   "id": "16c75rZCjA-H3vtYznINXBsme1NRz4Bys",
+   "dur": 87,
+   "size": 14791049
+  },
+  {
+   "n": 50,
+   "title": "امرأة عمران ونذرها",
+   "cat": "qasas",
+   "id": "16t1FETy6RXQAloo1mx7wmVs1dZ6bI-n4",
+   "dur": 102,
+   "size": 23087977
+  },
+  {
+   "n": 54,
+   "title": "يوسف في السجن",
+   "cat": "anbiya",
+   "id": "1Eew_KqIgHue5Kovi4weNKeu0pRv-ogFo",
+   "dur": 85,
+   "size": 15785585
+  },
+  {
+   "n": 55,
+   "title": "إبراهيم والنجوم",
+   "cat": "anbiya",
+   "id": "1VpEgP1ae0_YXdh2lrLpDmnZRtFUSMPqS",
+   "dur": 93,
+   "size": 17562029
+  }
+ ]
+}
