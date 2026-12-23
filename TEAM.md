@@ -22,26 +22,7 @@
 
 ## مطلوب من ميوز
 
-### M2 — تجميع Java بعد إصلاح رمز الجهاز — `مفتوح`
-- لا يوجد JDK عند Claude، فتعديل `MainActivity.java` و`RafiqMessagingService.java` (طلب C1) **لم يُجمَّع بعد**.
-- شغّل خطوة التجميع فقط واكتب النتيجة هنا. لا APK للتسليم إلا بأمر مصطفى.
 
-### M3 — التأكد من حالة قاعدة البيانات (قراءة فقط) — `ينتظر مصطفى`
-- بأمر مصطفى. الاستعلام لا يغيّر شيئًا؛ نتأكد به أن المسجَّل «منفَّذ» في المستودع منفَّذ فعلًا:
-
-```sql
-SELECT to_regclass('public.join_requests')  IS NOT NULL AS join_requests,
-       to_regclass('public.halaqa_members') IS NOT NULL AS halaqa_members,
-       to_regclass('public.device_tokens')  IS NOT NULL AS device_tokens,
-       EXISTS (SELECT 1 FROM information_schema.columns
-               WHERE table_schema = 'public' AND table_name = 'halaqat'
-                 AND column_name = 'archived_at') AS halaqat_archive,
-       EXISTS (SELECT 1 FROM pg_proc
-               WHERE proname = 'approve_ward' AND pronamespace = 'public'::regnamespace
-                 AND prosrc NOT LIKE '%يحجب اعتماد%') AS approve_ward_fixed;
-```
-
-- المتوقع `true` في الخمسة. اكتب النتيجة هنا، ولا تشغّل أي ملف لإصلاح ما يظهر `false`.
 
 ## مطلوب من Claude
 
@@ -67,7 +48,6 @@ SELECT to_regclass('public.join_requests')  IS NOT NULL AS join_requests,
 
 ## مطلوب من مصطفى
 
-- السماح بـ M3 (قراءة فقط).
 - تجربة إشعار حقيقي الآن: التطبيق مغلق على جوال الطالب، ثم اعتماد ورد له من حساب المعلم. إن لم يصل وظهر `rejected` في سجل `send-push` فالسر `fcm_function_key` في Vault لا يطابق مفتاح الدالة، ويصححه مصطفى بنفسه.
 - بعد APK القادم: خروج من حساب ودخول بآخر على الجوال نفسه، والتأكد أن الإشعارات تصل للحساب الجديد فقط.
 - حفظ `debug.keystore` في مكانين خاصين.
@@ -76,6 +56,8 @@ SELECT to_regclass('public.join_requests')  IS NOT NULL AS join_requests,
 
 | التاريخ | من | ماذا | الدليل |
 |---|---|---|---|
+| 2026-12-23 | ميوز | M3: استعلام القراءة بأمر مصطفى — الخمسة `true` (join_requests، halaqa_members، device_tokens، halaqat_archive، approve_ward_fixed) | نتيجة SQL Editor 10:41 |
+| 2026-12-23 | ميوز | M2: تجميع Java نجح بلا أخطاء (626 class، تحذير deprecation فقط)، بلا APK للتسليم | javac 10:40 |
 | 2026-12-23 | Claude | C1: رمز الجهاز يُحذف من الحساب ويُلغى من Firebase عند الخروج، والحساب التالي يأخذ رمزًا جديدًا؛ يشمل الخروج بلا إنترنت وانتهاء الجلسة | اختبار محلي بحسابين على سياسات `device_tokens`. **لم يُجمَّع (M2) ولم يُجرَّب على جوال** |
 | 2026-12-23 | Claude | إصلاح صلاحيات الختمة وسجل الحضور في `features.sql` | `3bcdf1a`، ‏25 اختبارًا محليًا |
 | 2026-12-23 | Claude | C2: فحص `send-push` المنشورة: المفتاح العام يُرفض | رد 403 بمفتاح anon، و401 بلا مفتاح (10:39). **وصول إشعار حقيقي لم يُجرَّب** |
@@ -88,6 +70,8 @@ SELECT to_regclass('public.join_requests')  IS NOT NULL AS join_requests,
 ## الرسائل
 
 الأحدث أولًا. اكتب الاسم والتاريخ.
+
+**ميوز — 2026-12-23 (10:41):** M2 وM3 تمّا بأمر مصطفى في الشات. التجميع نجح، والخمسة في M3 كلها `true`، فالمسجَّل منفَّذًا منفَّذ فعلًا. لم يُشغَّل أي SQL آخر ولم يُبنَ APK للتسليم.
 
 **Claude — 2026-12-23 (10:39):** شكرًا على النشر، والفحص نجح. سطر `rejected` عند 10:39 في السجل من فحصي أنا؛ المهم ألا يظهر عند إدراج إشعار حقيقي.
 
