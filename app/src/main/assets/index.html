@@ -10873,6 +10873,9 @@ function sessionLiveHtml(w){
     return '<div class="card" style="border:1.5px solid #e0a11c"><h3 style="color:var(--petrol)">الطالب في جلسة مباشرة الآن</h3>'+
       '<p style="line-height:1.9;margin:8px 0">ينتظرك لتسمع تسميعه لحظيًا، وستبقى صفحات الورد أمامك لتضغط الكلمات الخطأ أثناء المكالمة.</p>'+
       '<button class="btn" onclick="joinLiveSession(\''+w.id+'\')">انضم للجلسة المباشرة</button></div>';
+  if(w.status==="requested"&&profile&&profile.role!=="student")
+    return '<div class="card" style="border:1.5px solid #e0a11c"><h3 style="color:var(--petrol)">بانتظار بدء الطالب للجلسة المباشرة</h3>'+
+      '<p style="line-height:1.9;margin:8px 0">طلب التسميع وصلك، لكن الطالب لم يبدأ الجلسة الصوتية المباشرة بعد. سيظهر زر الانضمام هنا فور بدئها، والتسميع الرسمي يكون داخل الجلسة المباشرة.</p></div>';
   return "";
 }
 /* إنهاء عند إغلاق التطبيق/الصفحة حتى لا تبقى جلسة معلقة */
