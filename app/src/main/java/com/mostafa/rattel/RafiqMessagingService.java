@@ -29,14 +29,15 @@ public class RafiqMessagingService extends FirebaseMessagingService {
     private static final String CHANNEL_ID = "rattel_updates";
 
     /* عزل آمن: تهيئة Firebase يدويًا داخل try/catch — فشلها لا يقفل التطبيق أبدًا */
-    static void ensureFirebase(Context context) {
+    static boolean ensureFirebase(Context context) {
         try {
-            if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
-                com.google.firebase.FirebaseApp.initializeApp(context);
-            }
+            if (!com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return true;
+            if (com.google.firebase.FirebaseApp.initializeApp(context) != null) return true;
+            saveError(context, "init", new IllegalStateException("no firebase options"));
         } catch (Throwable t) {
             saveError(context, "init", t);
         }
+        return false;
     }
 
     static void saveError(Context context, String stage, Throwable t) {

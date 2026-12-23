@@ -3995,7 +3995,10 @@ public class MainActivity extends Activity {
                 return "";
             }
             try {
-                RafiqMessagingService.ensureFirebase(MainActivity.this);
+                /* فشل التهيئة يبقي سببه الحقيقي ظاهرًا بدل خطأ تابع له */
+                if (!RafiqMessagingService.ensureFirebase(MainActivity.this)) {
+                    return RafiqMessagingService.savedToken(MainActivity.this);
+                }
                 com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
                         .addOnSuccessListener(token ->
                                 RafiqMessagingService.saveToken(MainActivity.this, token))
