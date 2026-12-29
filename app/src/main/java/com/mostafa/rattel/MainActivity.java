@@ -5057,6 +5057,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String getVersionName() {
+            try {
+                String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                return v == null ? "" : v;
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
         public int getVersionCode() {
             try {
                 if (Build.VERSION.SDK_INT >= 28) {

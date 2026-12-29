@@ -3082,6 +3082,10 @@ function currentVersionCode(){
   try{ if(window.Android && Android.getVersionCode) return Android.getVersionCode(); }catch(e){}
   return APP_VERSION_CODE;
 }
+function appVersionName(){
+  try{ if(window.Android && Android.getVersionName){ var v=Android.getVersionName(); if(v) return v; } }catch(e){}
+  return "1.0.0";
+}
 window.dismissUpdate=function(){
   var el=document.getElementById("updateBanner"); if(el) el.remove();
   try{ sessionStorage.setItem("rattel_update_dismissed", String(pendingUpdate?pendingUpdate.version_code:"")); }catch(e){}
@@ -11659,7 +11663,7 @@ function realMorePage(){
     '</section>'+
     '<section class="mr-group">'+row("realGo('settings')",hmIcon("gear"),"الإعدادات")+row("realGo('about')",hmIcon("file"),"عن التطبيق والتراخيص")+'</section>'+
     supportCardHtml()+
-    '<p class="mr-ver">رفيق • الإصدار '+ar("1.1.12")+'</p>';
+    '<p class="mr-ver">رفيق • الإصدار '+ar(appVersionName())+'</p>';
 }
 /* فتح أداة من طبقة الضيف (السبحة، المواقيت…) للمستخدم المسجل مع زر رجوع */
 window.realOpenTool=function(page){
@@ -13511,7 +13515,7 @@ function zadiMoreHtml(){
   '<section class="mr-group">'+row("settings","gear","الإعدادات")+row("about","file","عن التطبيق والتراخيص")+'</section>'+
   supportCardHtml()+
   '<button class="mr-login" onclick="zadiExitGuest()">'+hmIcon("user")+'تسجيل الدخول بحسابي</button>'+
-  '<p class="mr-ver">رفيق • الإصدار '+ar("1.1.12")+'</p>';
+  '<p class="mr-ver">رفيق • الإصدار '+ar(appVersionName())+'</p>';
 }
 window.zadiKhatmaCreate=function(){
  var name=(document.getElementById("khatmaName")||{}).value||"ختمتنا";
@@ -13651,7 +13655,7 @@ function zadiSettingsHtml(){
 function zadiAboutHtml(){
  return zadiHeader("عن التطبيق والتراخيص","رفيق")+
   '<div class="card" style="text-align:center;padding:28px 20px"><img src="zadi-logo.png" alt="" style="width:92px;height:92px;object-fit:contain">'+
-  '<div><span class="pill ok">الإصدار '+ar("1.1.12")+'</span></div></div>'+
+  '<div><span class="pill ok">الإصدار '+ar(appVersionName())+'</span></div></div>'+
   '<div class="card"><b style="color:var(--petrol);font-size:16.5px">تطبيق مجاني بالكامل — صدقة جارية، بلا إعلانات ولا اشتراكات</b>'+
   '<p style="line-height:2;color:var(--muted);margin:8px 0 0">مشروع وقفي خالص لوجه الله تعالى، متاح للجميع مجانًا دون أي مقابل مادي أو إعلانات تجارية.</p></div>'+
   '<div class="card" style="padding:6px 8px;display:flex;flex-direction:column">'+
