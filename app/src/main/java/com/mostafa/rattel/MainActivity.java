@@ -4845,7 +4845,10 @@ public class MainActivity extends Activity {
                     String host = new URL(url).getHost();
                     if (!("mp3quran.net".equals(host)
                             || host.endsWith(".mp3quran.net")
-                            || "www.nquran.com".equals(host))) {
+                            || "www.nquran.com".equals(host)
+                            /* سور بلال سيف العشرون (حفص) */
+                            || "archive.org".equals(host)
+                            || host.endsWith(".archive.org"))) {
                         throw new IllegalArgumentException("untrusted host");
                     }
                     File dest = new File(qiraatDir(), key + ".mp3");

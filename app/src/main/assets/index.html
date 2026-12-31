@@ -1135,7 +1135,7 @@ h1,h2,h3{font-weight:800;letter-spacing:0}
 .mpage-band .juz{color:#b97a12}
 .mpage-lines{padding:14px 22px 6px;display:flex;flex-direction:column;justify-content:space-between;min-height:min(132cqw,640px)}
 .mline{display:flex;flex-wrap:nowrap;justify-content:space-between;align-items:baseline;gap:.06em;direction:rtl;font-family:"KFGQPC HAFS Uthmanic Script","Noto Naskh Arabic",serif;font-size:4.5cqw;line-height:1.95;white-space:nowrap;width:100%}
-.mpage.mzoom .mline{font-size:var(--mfs,24px)}
+.mpage.mzoom .mline{font-size:var(--mfs,24px);flex-wrap:wrap;justify-content:flex-start;gap:.1em .4em;white-space:normal}
 .mline-center{justify-content:center;gap:.5em}
 .mline-header{justify-content:center;margin:4px 0}
 .mline-bismillah{justify-content:center}
@@ -7699,12 +7699,20 @@ var RECITERS=[
  {id:"Abdul_Basit_Murattal_192kbps",name:"عبد الباسط عبد الصمد"},
  {id:"Abdurrahmaan_As-Sudais_192kbps",name:"عبد الرحمن السديس"},
  {id:"MaherAlMuaiqly128kbps",name:"ماهر المعيقلي"},
- {id:"Alafasy_128kbps",name:"مشاري راشد العفاسي"}];
+ {id:"Alafasy_128kbps",name:"مشاري راشد العفاسي"},
+ /* بلال سيف: ٢٠ سورة كاملة فقط (حفص) من archive.org، لا آيةً آية؛
+    المصحف الكامل لم ينزل بعد. السور غير المتاحة لا تُشغَّل ولا تُوعَد. */
+ {id:"bilal_saif",name:"بلال سيف (٢٠ سورة)",surahBase:"https://archive.org/download/bilal-saif_hefs/",
+  surahs:[12,15,17,18,21,33,38,39,41,45,49,53,58,67,69,71,75,76,87,89]}];
 var mushafState={view:"list",surah:null,data:null,hidden:0,reciter:localStorage.getItem("rattel_reciter")||RECITERS[0].id,repeat:+(localStorage.getItem("rattel_repeat")||1),tafsir:""};
 var sessionState={wardId:null,pages:[],cat:"forgetting",audioUrl:"",loading:false,error:"",failedPages:[],token:0};
 var audioEl=null,audioQueue=[],audioLeft=1,audioKeys=[],audioIdx=-1,audioRepeatEach=1;
 function pad3(n){return ("00"+n).slice(-3);}
-function ayahAudioUrl(s,a){return "https://everyayah.com/data/"+mushafState.reciter+"/"+pad3(s)+pad3(a)+".mp3";}
+function currentReciter(){return RECITERS.filter(function(r){return r.id===mushafState.reciter;})[0]||RECITERS[0];}
+function surahOnlyUrl(s){var r=currentReciter();if(!r.surahBase)return null;
+ return r.surahs.indexOf(+s)>=0?r.surahBase+pad3(s)+".mp3":"";}
+function ayahAudioUrl(s,a){var u=surahOnlyUrl(s);if(u!==null)return u;
+ return "https://everyayah.com/data/"+mushafState.reciter+"/"+pad3(s)+pad3(a)+".mp3";}
 function ayahKeyFromUrl(u){var m=String(u||"").match(/(\d{3})(\d{3})\.mp3/);return m?(+m[1])+":"+(+m[2]):"";}
 function ayahAudioLabel(){
   var k=audioKeys[audioIdx];if(!k)return "";
@@ -7747,6 +7755,14 @@ function playAyahAt(idx){
   audioEl.play().catch(function(){toast("تعذر التشغيل، تحقق من الاتصال");ayahAudioRefresh();});
 }
 function playQueue(urls,repeat,keys,startIdx){
+  var r=currentReciter();
+  if(r.surahBase){ /* قارئ سور كاملة: ملف واحد للسورة أو رسالة صادقة */
+    var k=(keys&&keys[startIdx||0])||"",surah=k?+k.split(":")[0]:0;
+    if(!surah){var mm=String(urls[startIdx||0]||"").match(/(\d{3})\.mp3/);surah=mm?+mm[1]:0;}
+    var u=surahOnlyUrl(surah);
+    if(!u){toast("هذه السورة غير متاحة بصوت "+r.name.split(" (")[0]+" بعد؛ المتاح ٢٠ سورة فقط. اختر قارئًا آخر من قائمة القراء.");return;}
+    urls=[u];keys=[surah+":1"];startIdx=0;
+  }
   audioQueue=urls.slice();audioRepeatEach=repeat||1;
   audioKeys=(keys&&keys.length===urls.length)?keys.slice():urls.map(ayahKeyFromUrl);
   if(!audioQueue.length){audioIdx=-1;ayahAudioRefresh();return;}
@@ -11785,7 +11801,15 @@ window.realGo=function(page){ if(realMode&&page==="mushaf"){realOpenMushaf();ret
 var ZADI_CITIES=[
  ["رفحاء",29.63,43.50,"Asia/Riyadh"],["الرياض",24.71,46.68,"Asia/Riyadh"],["مكة المكرمة",21.42,39.82,"Asia/Riyadh"],["المدينة المنورة",24.47,39.61,"Asia/Riyadh"],
  ["جدة",21.49,39.19,"Asia/Riyadh"],["الدمام",26.42,50.10,"Asia/Riyadh"],["حائل",27.51,41.72,"Asia/Riyadh"],["تبوك",28.38,36.57,"Asia/Riyadh"],["أبها",18.22,42.51,"Asia/Riyadh"],
- ["القاهرة",30.04,31.24,"Africa/Cairo"],["الإسكندرية",31.20,29.92,"Africa/Cairo"],["عمّان",31.95,35.93,"Asia/Amman"],["دبي",25.20,55.27,"Asia/Dubai"],
+ ["القاهرة",30.04,31.24,"Africa/Cairo"],["الجيزة",30.01,31.21,"Africa/Cairo"],["الإسكندرية",31.20,29.92,"Africa/Cairo"],
+ ["القليوبية (بنها)",30.47,31.18,"Africa/Cairo"],["بورسعيد",31.26,32.30,"Africa/Cairo"],["السويس",29.97,32.55,"Africa/Cairo"],
+ ["الإسماعيلية",30.60,32.27,"Africa/Cairo"],["الشرقية (الزقازيق)",30.59,31.50,"Africa/Cairo"],["الدقهلية (المنصورة)",31.04,31.38,"Africa/Cairo"],
+ ["الغربية (طنطا)",30.79,31.00,"Africa/Cairo"],["المنوفية (شبين الكوم)",30.55,31.01,"Africa/Cairo"],["كفر الشيخ",31.11,30.94,"Africa/Cairo"],
+ ["البحيرة (دمنهور)",31.04,30.47,"Africa/Cairo"],["دمياط",31.42,31.81,"Africa/Cairo"],["الفيوم",29.31,30.84,"Africa/Cairo"],
+ ["بني سويف",29.07,31.10,"Africa/Cairo"],["المنيا",28.11,30.75,"Africa/Cairo"],["أسيوط",27.18,31.18,"Africa/Cairo"],
+ ["سوهاج",26.56,31.69,"Africa/Cairo"],["قنا",26.16,32.72,"Africa/Cairo"],["الأقصر",25.69,32.64,"Africa/Cairo"],
+ ["أسوان",24.09,32.90,"Africa/Cairo"],["البحر الأحمر (الغردقة)",27.26,33.81,"Africa/Cairo"],["الوادي الجديد (الخارجة)",25.45,30.55,"Africa/Cairo"],
+ ["مطروح (مرسى مطروح)",31.35,27.24,"Africa/Cairo"],["شمال سيناء (العريش)",31.13,33.80,"Africa/Cairo"],["جنوب سيناء (الطور)",28.24,33.62,"Africa/Cairo"],["عمّان",31.95,35.93,"Asia/Amman"],["دبي",25.20,55.27,"Asia/Dubai"],
  ["مدينة الكويت",29.38,47.99,"Asia/Kuwait"],["الدوحة",25.29,51.53,"Asia/Qatar"],["المنامة",26.23,50.59,"Asia/Bahrain"],["مسقط",23.59,58.41,"Asia/Muscat"],
  ["القدس",31.77,35.21,"Asia/Jerusalem"],["بغداد",33.31,44.36,"Asia/Baghdad"],["دمشق",33.51,36.29,"Asia/Damascus"],["بيروت",33.89,35.50,"Asia/Beirut"],
  ["صنعاء",15.37,44.19,"Asia/Aden"],["الخرطوم",15.50,32.56,"Africa/Khartoum"],["طرابلس",32.90,13.19,"Africa/Tripoli"],["تونس",36.81,10.18,"Africa/Tunis"],
@@ -11859,7 +11883,7 @@ var ZADI_ADHKAR=[
   ["اللهم إني أعوذ بك من الهم والحزن، والعجز والكسل، والبخل والجبن، وضلع الدين وغلبة الرجال",1],
   ["لا إله إلا أنت سبحانك إني كنت من الظالمين",1]]}];
 var zadiState=window.zadiState={page:"home",mushafPage:+(localStorage.getItem("zadi_mushaf_page")||localStorage.getItem("rattel_mushaf_page")||1),
- fs:+(localStorage.getItem("zadi_fs")||26),data:null,loading:false,err:"",adhkarCat:"morning",
+ fs:+(localStorage.getItem("zadi_fs")||26),zoom:+(localStorage.getItem("zadi_reader_zoom")||1),data:null,loading:false,err:"",adhkarCat:"morning",
  tasbihIdx:0,tasbihCount:0,hideTest:false,revealed:{},ayahSel:null,tafsir:"",searchRes:null,searchBusy:false,
  kids:localStorage.getItem("zadi_kids")==="1",qiblaHeading:null,listenFromSurah:null,mushafMode:"official",imgErr:false,readerTools:false};
 function zadiLocal(k,d){try{var v=localStorage.getItem("zadi_"+k);return v==null?d:JSON.parse(v);}catch(e){return d;}}
@@ -11937,7 +11961,7 @@ function zadiCity(){
  if(c&&c.lat!=null){
   /* إحداثيات داخل السعودية توقيتها Asia/Riyadh دائمًا: أي tz محفوظ
      خاطئ/مفقود كان يزيح المواقيت ساعات (العصر ١١:٤٨ بدل ٢:٥١) */
-  if(c.lat>=16&&c.lat<=32.5&&c.lng>=34.5&&c.lng<=55.7)c.tz="Asia/Riyadh";
+  if(c.tz!=="Africa/Cairo"&&c.lat>=16&&c.lat<=32.5&&c.lng>=34.5&&c.lng<=55.7)c.tz="Asia/Riyadh";
   else if(!c.tz){var n=zadiNearestCity(c.lat,c.lng);if(n)c.tz=n.tz;}
   try{new Intl.DateTimeFormat("en",{timeZone:c.tz});}
   catch(e){var n2=zadiNearestCity(c.lat,c.lng);c.tz=n2?n2.tz:"Asia/Riyadh";}
@@ -12272,8 +12296,11 @@ async function zadiLoadMushaf(p){
 }
 window.zadiMushafGo=function(p){zadiState.listenFromSurah=null;zadiState.imgErr=false;zadiState.ayahSel=null;zadiState.tafsir="";zadiState.revealed={};if(document.getElementById("zadiReader")&&zadiState.mushafMode==="official"&&!zadiState.hideTest){zadiReaderGo(parseInt(p,10)||1);}else zadiLoadMushaf(p);};
 window.zadiFont=function(d){
- zadiState.fs=Math.max(19,Math.min(46,zadiState.fs+d));
- try{localStorage.setItem("zadi_fs",zadiState.fs);}catch(e){}
+ zadiState.fs=Math.max(20,Math.min(54,zadiState.fs+d));
+ /* تكبير الصفحة الرسمية (صورة) بنفس الزر، بحدود لا تقص افتراضيًا */
+ zadiState.zoom=Math.max(1,Math.min(1.8,+(zadiState.zoom+(d>0?0.15:-0.15)).toFixed(2)));
+ try{localStorage.setItem("zadi_fs",zadiState.fs);
+     localStorage.setItem("zadi_reader_zoom",zadiState.zoom);}catch(e){}
  zadiGo("mushaf");
 };
 window.zadiToggleHide=function(){zadiState.hideTest=!zadiState.hideTest;zadiState.revealed={};zadiGo("mushaf");};
@@ -12455,7 +12482,7 @@ function zadiReaderHtml(){
  }
  return '<div class="reader '+(zadiState.readerTools?"tools-on":"tools-off")+'" id="zadiReader">'+
   '<div class="reader-stage" id="zadiReaderStage"><div class="reader-track" id="zadiReaderTrack">'+
-  '<div class="reader-slide"><img id="zadiReaderImg" src="'+ZADI_PAGE_IMG(p)+'" alt="صفحة '+ar(p)+' من مصحف المدينة الرسمي" draggable="false" onload="zadiImgOk()" onerror="zadiReaderImgErr()"></div>'+
+  '<div class="reader-slide"><img id="zadiReaderImg" style="transform:scale('+zadiState.zoom+')" src="'+ZADI_PAGE_IMG(p)+'" alt="صفحة '+ar(p)+' من مصحف المدينة الرسمي" draggable="false" onload="zadiImgOk()" onerror="zadiReaderImgErr()"></div>'+
   '</div>'+
   (zadiState.imgErr?'<div class="reader-err"><div>تعذر تحميل صورة الصفحة الرسمية. تحقق من الاتصال بالإنترنت، فالصفحات تُحمَّل من المصدر الرسمي وتُحفظ بعد فتحها.<br><button class="btn petrol" onclick="zadiRetryImg()">إعادة المحاولة</button><button class="btn ghost" onclick="zadiMushafMode(\'interactive\')">عرض النص المحفوظ مؤقتًا</button></div></div>':"")+
   '</div>'+
@@ -12470,6 +12497,8 @@ function zadiReaderHtml(){
   '<button onclick="zadiToggleSearch();zadiGo(\'mushaf\')">بحث</button>'+
   '<button onclick="zadiBookmark(\'#f97316\')">علامة</button>'+
   '<button onclick="zadiToggleHide()">اختبار</button>'+
+  '<button onclick="zadiFont(2)">خط +</button>'+
+  '<button onclick="zadiFont(-2)">خط −</button>'+
   '</div></div></div>';
 }
 window.zadiReaderExit=function(){zadiState.readerTools=false;
@@ -12895,7 +12924,7 @@ function zadiCityPicker(){
   return '<option value="'+i+'"'+(saved&&saved.source==="manual"&&x[0]===c.name?" selected":"")+'>'+esc(x[0])+'</option>';}).join("");
  if(!saved||saved.source!=="manual")
   opts='<option value="" selected>'+esc(c.name)+' (تلقائي)</option>'+opts;
- return '<div class="card form"><label>المدينة<select onchange="if(this.value!==\'\')zadiSetCity(this.value)">'+opts+'</select></label>'+
+ return '<div class="card form"><label>المدينة / المحافظة<select onchange="if(this.value!==\'\')zadiSetCity(this.value)">'+opts+'</select></label>'+
   '<button class="btn petrol" onclick="zadiUseLocation(true)">حدّد موقعي تلقائيًا</button>'+
   '<p style="line-height:1.9;color:var(--muted);margin:10px 0 0">الحساب بطريقة أم القرى (فجر ١٨٫٥°، عشاء بعد المغرب ٩٠ دقيقة) على توقيت المدينة المختارة، وقد يختلف دقيقة أو دقيقتين عن تقويم مدينتك الرسمي.</p></div>';
 }
@@ -14540,6 +14569,9 @@ window.listenKidPlay=function(){
  if(m.kidPlaying){listenKidStopAudio();listenSetStatus("توقفت التلاوة. اضغط اسمع لتكرارها","idle");listenShow();return;}
  listenStopInternal();
  var urls=m.ayahKeys.map(function(vk){var p=vk.split(":");return ayahAudioUrl(+p[0],+p[1]);});
+ if(currentReciter().surahBase){var su=surahOnlyUrl(+m.ayahKeys[0].split(":")[0]);
+  if(!su){toast("هذه السورة غير متاحة بصوت بلال سيف بعد؛ اختر قارئًا آخر.");return;}
+  urls=[su];}
  if(!urls.length)return;
  var left=m.kidRepeat,idx=0;
  var a=new Audio();m.kidAudio=a;m.kidPlaying=true;
@@ -15392,6 +15424,8 @@ window.sleepListenStart=function(){
  var surah=+document.getElementById("sleepSurah").value;
  var minutes=+document.getElementById("sleepMinutes").value;
  sleepListenStop();
+ if(currentReciter().surahBase&&!surahOnlyUrl(surah)){
+  toast("هذه السورة غير متاحة بصوت بلال سيف بعد؛ اختر قارئًا آخر.");return;}
  var a=new Audio(ayahAudioUrl(surah,1));a.loop=false;
  sleepState={audio:a,until:Date.now()+minutes*60000,surah:surah,ayah:1};
  a.onended=function(){
@@ -16345,7 +16379,7 @@ function qiraatHomeHtml(){
      '<small>'+ar(ms.length)+' مصحفًا صوتيًا</small></button>';}).join("")+
    '</div></div>';});
  html+='<div class="feat8-card"><p>مصدر الصوت: MP3Quran وقوائم المعصراوي في '+
-  '«ن للقرآن» كما في مستودع القراءات، دون إعادة استضافة.</p></div>';
+  '«ن للقرآن» كما في مستودع القراءات، وسور بلال سيف العشرون من archive.org، دون إعادة استضافة.</p></div>';
  return html+qiraatPlayerHtml();
 }
 window.qiraatOpenRiwaya=function(id){
